@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useMemo } from "react";
 import {
   MonteurNotizItem,
   createMonteurNotiz,
@@ -17,6 +17,12 @@ import {
   Package,
   Flag,
   Palette,
+  Send,
+  Building2,
+  Ruler,
+  ChevronDown,
+  ChevronUp,
+  Sparkles,
 } from "lucide-react";
 
 interface MonteurNotizModalProps {
@@ -25,6 +31,8 @@ interface MonteurNotizModalProps {
   currentMonteurName?: string;
   bereich?: "MONTEUR" | "OFFICE" | string;
   availableMaterialNames?: string[];
+  initialCalculationText?: string;
+  initialTitle?: string;
   onClose: () => void;
   onSaved: (savedNotiz: MonteurNotizItem) => void;
 }
@@ -43,6 +51,8 @@ export function MonteurNotizModal({
   currentMonteurName = "Monteur",
   bereich = "MONTEUR",
   availableMaterialNames = [],
+  initialCalculationText,
+  initialTitle,
   onClose,
   onSaved,
 }: MonteurNotizModalProps) {
@@ -56,7 +66,16 @@ export function MonteurNotizModal({
   const [materialName, setMaterialName] = useState("");
   const [prioritaet, setPrioritaet] = useState<string>("NORMAL");
   const [farbcode, setFarbcode] = useState<string>("YELLOW");
+  const [anOfficeGesendet, setAnOfficeGesendet] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Maßrechner Helper im Modal
+  const [showRechnerHelper, setShowRechnerHelper] = useState(false);
+  const [helperTyp, setHelperTyp] = useState<"rollladen_kasten" | "rollladen_schiene">("rollladen_kasten");
+  const [helperEinheit, setHelperEinheit] = useState<"mm" | "cm">("mm");
+  const [helperBreite, setHelperBreite] = useState("");
+  const [helperHoehe, setHelperHoehe] = useState("");
+  const [helperPosition, setHelperPosition] = useState("");
 
   const isEditing = Boolean(notiz);
 
@@ -69,17 +88,76 @@ export function MonteurNotizModal({
       setMaterialName(notiz.materialName || "");
       setPrioritaet(notiz.prioritaet || "NORMAL");
       setFarbcode(notiz.farbcode || "YELLOW");
+      setAnOfficeGesendet(Boolean(notiz.anOfficeGesendet));
     } else {
-      setTitel("");
-      setInhalt("");
+      setTitel(initialTitle || "");
+      setInhalt(initialCalculationText || "");
       setKommission("");
       setBaustelle("");
       setMaterialName("");
       setPrioritaet("NORMAL");
       setFarbcode("YELLOW");
+      setAnOfficeGesendet(false);
     }
     setFormError(null);
-  }, [notiz, isOpen]);
+  }, [notiz, isOpen, initialCalculationText, initialTitle]);
+
+  // Helper-Berechnung
+  const parsedHelperBreiteMm = useMemo(() => {
+    const val = parseFloat(helperBreite.replace(",", "."));
+    if (isNaN(val) || val <= 0) return null;
+    return helperEinheit === "cm" ? Math.round(val * 10) : Math.round(val);
+  }, [helperBreite, helperEinheit]);
+
+  const parsedHelperHoeheMm = useMemo(() => {
+    const val = parseFloat(helperHoehe.replace(",", "."));
+    if (isNaN(val) || val <= 0) return null;
+    return helperEinheit === "cm" ? Math.round(val * 10) : Math.round(val);
+  }, [helperHoehe, helperEinheit]);
+
+  const helperAbzugBreite = helperTyp === "rollladen_kasten" ? 75 : 20;
+  const helperAbzugHoehe = helperTyp === "rollladen_kasten" ? 100 : 0;
+
+  const helperFertigBreite = useMemo(() => {
+    if (parsedHelperBreiteMm === null) return null;
+    return Math.max(0, parsedHelperBreiteMm - helperAbzugBreite);
+  }, [parsedHelperBreiteMm, helperAbzugBreite]);
+
+  const helperFertigHoehe = useMemo(() => {
+    if (parsedHelperHoeheMm === null) return null;
+    return Math.max(0, parsedHelperHoeheMm - helperAbzugHoehe);
+  }, [parsedHelperHoeheMm, helperAbzugHoehe]);
+
+  const canInsertHelper = helperFertigBreite !== null && helperFertigHoehe !== null;
+
+  const handleInsertHelperToText = () => {
+    if (!canInsertHelper || parsedHelperBreiteMm === null || parsedHelperHoeheMm === null || helperFertigBreite === null || helperFertigHoehe === null) {
+      toast("Bitte erst Breite und Höhe eingeben.", "error");
+      return;
+    }
+
+    const typName = helperTyp === "rollladen_kasten"
+      ? "Rollladenbehang (Kastenzuschnitt -75/-100)"
+      : "Rollladenbehang (Schienenzwischenmaß -20)";
+    const pos = helperPosition.trim();
+
+    const snippet = [
+      `📐 Aufmaß: ${typName}${pos ? ` [${pos}]` : ""}`,
+      `• Gemessen: ${parsedHelperBreiteMm} × ${parsedHelperHoeheMm} mm`,
+      `• Abzug: B -${helperAbzugBreite} mm | H -${helperAbzugHoehe} mm`,
+      `• Zuschnitt: ${helperFertigBreite} × ${helperFertigHoehe} mm (${(helperFertigBreite / 10).toFixed(1)} × ${(helperFertigHoehe / 10).toFixed(1)} cm)`,
+    ].join("\n");
+
+    setInhalt((prev) => (prev.trim() ? `${prev.trim()}\n\n${snippet}` : snippet));
+    if (!titel.trim()) {
+      setTitel(`Aufmaß ${pos || typName}`);
+    }
+    setHelperBreite("");
+    setHelperHoehe("");
+    setHelperPosition("");
+    setShowRechnerHelper(false);
+    toast("Zuschnittsmaße in Notiz eingefügt!");
+  };
 
   if (!isOpen) return null;
 
@@ -106,6 +184,7 @@ export function MonteurNotizModal({
             materialName: materialName.trim() || null,
             prioritaet,
             farbcode,
+            anOfficeGesendet,
           });
 
           if (res.success && res.notiz) {
@@ -124,12 +203,17 @@ export function MonteurNotizModal({
             materialName: materialName.trim() || null,
             monteurName: currentMonteurName,
             bereich,
+            anOfficeGesendet,
             prioritaet,
             farbcode,
           });
 
           if (res.success && res.notiz) {
-            toast(`Notiz "${trimmedTitel}" gespeichert.`);
+            toast(
+              anOfficeGesendet
+                ? `Notiz "${trimmedTitel}" gespeichert & an das Office übermittelt.`
+                : `Notiz "${trimmedTitel}" gespeichert.`
+            );
             onSaved(res.notiz);
             onClose();
           } else {
@@ -156,7 +240,7 @@ export function MonteurNotizModal({
                 {isEditing ? "Notiz bearbeiten" : "Neue Notiz erstellen"}
               </h2>
               <p className="text-xs text-zinc-500">
-                Für Baustelle, Kommission, Material oder eigene Gedanken
+                {bereich === "OFFICE" ? "Office-Notiz" : "Monteur-Notiz"} (privat & geschützt)
               </p>
             </div>
           </div>
@@ -178,6 +262,35 @@ export function MonteurNotizModal({
             </div>
           )}
 
+          {/* An Office senden Option (für Monteure besonders wichtig) */}
+          {bereich === "MONTEUR" && (
+            <div className="p-3.5 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/80 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <Send className="w-4 h-4" />
+                </div>
+                <div>
+                  <label htmlFor="anOfficeToggle" className="text-xs font-bold text-zinc-900 dark:text-zinc-100 cursor-pointer block">
+                    Diese Notiz an das Office senden
+                  </label>
+                  <p className="text-[11px] text-zinc-500">
+                    Wird im Office-Notizen-Bereich angezeigt (z.B. für Bestellungen oder Rückfragen).
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  id="anOfficeToggle"
+                  type="checkbox"
+                  checked={anOfficeGesendet}
+                  onChange={(e) => setAnOfficeGesendet(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-hidden rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-zinc-600 peer-checked:bg-indigo-600"></div>
+              </label>
+            </div>
+          )}
+
           {/* Titel */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
@@ -187,27 +300,161 @@ export function MonteurNotizModal({
               type="text"
               value={titel}
               onChange={(e) => setTitel(e.target.value)}
-              placeholder="z.B. Motor nachmessen, Kabel verlängern, Kunde nicht da..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-amber-500"
+              placeholder="z.B. Motor nachmessen, Baustelle Müller, Aufmaß..."
+              className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
-          {/* Notiztext (Hauptfeld) */}
+          {/* Notiztext (Hauptfeld) & Maßrechner-Helper Button */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1">
-              Notiz / Inhalt <span className="text-red-500">*</span>
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="block text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
+                Notiz / Inhalt <span className="text-red-500">*</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowRechnerHelper((prev) => !prev)}
+                className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1 cursor-pointer bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800"
+              >
+                <Ruler className="w-3.5 h-3.5" />
+                <span>{showRechnerHelper ? "Rechner schließen" : "📐 Maße aus Maß-Rechner einfügen"}</span>
+                {showRechnerHelper ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              </button>
+            </div>
+
+            {/* Ausklappbarer Maß-Rechner Schnellhelfer */}
+            {showRechnerHelper && (
+              <div className="mb-3 p-3.5 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/50 border-2 border-indigo-200 dark:border-indigo-800 space-y-3 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                    Aufmaß-Schnellrechner
+                  </span>
+                  <div className="flex items-center gap-1 bg-white/80 dark:bg-zinc-800 p-0.5 rounded-lg text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setHelperEinheit("mm")}
+                      className={`px-2 py-0.5 rounded ${helperEinheit === "mm" ? "bg-indigo-600 text-white" : "text-zinc-500"}`}
+                    >
+                      mm
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHelperEinheit("cm")}
+                      className={`px-2 py-0.5 rounded ${helperEinheit === "cm" ? "bg-indigo-600 text-white" : "text-zinc-500"}`}
+                    >
+                      cm
+                    </button>
+                  </div>
+                </div>
+
+                {/* Profil Auswahl */}
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setHelperTyp("rollladen_kasten")}
+                    className={`p-2 rounded-lg border text-left font-semibold cursor-pointer ${
+                      helperTyp === "rollladen_kasten"
+                        ? "bg-white dark:bg-zinc-800 border-indigo-600 text-indigo-900 dark:text-indigo-200 shadow-2xs"
+                        : "bg-white/50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-700 text-zinc-600"
+                    }`}
+                  >
+                    <div>Kastenzuschnitt</div>
+                    <div className="text-[10px] text-zinc-500 font-normal">B -75 | H -100 mm</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHelperTyp("rollladen_schiene")}
+                    className={`p-2 rounded-lg border text-left font-semibold cursor-pointer ${
+                      helperTyp === "rollladen_schiene"
+                        ? "bg-white dark:bg-zinc-800 border-indigo-600 text-indigo-900 dark:text-indigo-200 shadow-2xs"
+                        : "bg-white/50 dark:bg-zinc-800/40 border-zinc-200 dark:border-zinc-700 text-zinc-600"
+                    }`}
+                  >
+                    <div>Schienenzwischenmaß</div>
+                    <div className="text-[10px] text-zinc-500 font-normal">B -20 mm Luft</div>
+                  </button>
+                </div>
+
+                {/* Eingabefelder */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-0.5">
+                      Breite ({helperEinheit}) *
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder={helperEinheit === "mm" ? "z.B. 1200" : "120.0"}
+                      value={helperBreite}
+                      onChange={(e) => setHelperBreite(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-0.5">
+                      Höhe ({helperEinheit}) *
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder={helperEinheit === "mm" ? "z.B. 1500" : "150.0"}
+                      value={helperHoehe}
+                      onChange={(e) => setHelperHoehe(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 mb-0.5">
+                      Position / Fenster
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="z.B. Wohnz. links"
+                      value={helperPosition}
+                      onChange={(e) => setHelperPosition(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                </div>
+
+                {/* Berechnetes Ergebnis + Einfügen Button */}
+                {canInsertHelper ? (
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-indigo-200 dark:border-indigo-800">
+                    <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200">
+                      Fertigmaß: <span className="underline">{helperFertigBreite} × {helperFertigHoehe} mm</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleInsertHelperToText}
+                      className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1 cursor-pointer shadow-xs"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>In Notiztext einfügen</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-zinc-500 italic">
+                    Gib Breite und Höhe ein, um das Maß direkt in den Notiztext einzufügen.
+                  </div>
+                )}
+              </div>
+            )}
+
             <textarea
               rows={4}
               required
               value={inhalt}
               onChange={(e) => setInhalt(e.target.value)}
               placeholder="Schreibe hier alles auf, was wichtig ist: Maße, Besonderheiten, Termine, noch zu erledigende Handgriffe..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-amber-500 resize-none leading-relaxed"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 resize-none leading-relaxed"
             />
           </div>
 
-          {/* Optionale Zuordnungen: Kommission & Baustelle */}
+          {/* Optionale Zuordnungen: Kommission & Baustelle & Material */}
           <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-800 space-y-3">
             <span className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider block">
               Optionale Zuordnungen (wenn gewünscht):

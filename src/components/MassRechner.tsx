@@ -10,12 +10,11 @@ import {
   Plus,
   Trash2,
   Info,
-  Layers,
-  ArrowRight,
   Sparkles,
   FileText,
 } from "lucide-react";
 import { useToast } from "./Toast";
+import { MonteurNotizModal } from "./MonteurNotizModal";
 
 export type RechnerTyp = "rollladen_kasten" | "rollladen_schiene";
 
@@ -73,9 +72,15 @@ interface GespeichertesMass {
 
 interface MassRechnerProps {
   embeddedIn?: "MONTEUR" | "OFFICE";
+  currentMonteurName?: string;
+  onNotizSaved?: () => void;
 }
 
-export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
+export function MassRechner({
+  embeddedIn = "MONTEUR",
+  currentMonteurName = "Monteur",
+  onNotizSaved,
+}: MassRechnerProps) {
   const { toast } = useToast();
 
   const [ausgewaehltesProfilId, setAusgewaehltesProfilId] = useState<RechnerTyp>("rollladen_kasten");
@@ -85,6 +90,11 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
   const [einheit, setEinheit] = useState<"mm" | "cm">("mm");
   const [merkliste, setMerkliste] = useState<GespeichertesMass[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Notiz-Modal Integration
+  const [isNotizModalOpen, setIsNotizModalOpen] = useState(false);
+  const [notizModalTitle, setNotizModalTitle] = useState("");
+  const [notizModalText, setNotizModalText] = useState("");
 
   const profil = useMemo(() => {
     return (
@@ -170,6 +180,64 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
     );
     navigator.clipboard.writeText(lines.join("\n"));
     toast(`${merkliste.length} Positionen kopiert.`);
+  };
+
+  // Aktuelles Maß direkt als Notiz vorbereiten
+  const handleSaveResultAsNotiz = () => {
+    if (!hatErgebnis || parsedBreiteMm === null || parsedHoeheMm === null || fertigBreite === null || fertigHoehe === null) {
+      toast("Bitte erst Breite und Höhe berechnen.", "error");
+      return;
+    }
+
+    const pos = raumBezeichnung.trim();
+    const title = pos ? `Aufmaß: ${pos}` : `Aufmaß: ${profil.titel}`;
+    const text = [
+      `📐 Aufmaß: ${profil.titel}${pos ? ` [${pos}]` : ""}`,
+      `• Gemessen: ${parsedBreiteMm} × ${parsedHoeheMm} mm`,
+      `• Abzüge: Breite -${profil.abzugBreite} mm | Höhe -${profil.abzugHoehe} mm`,
+      `• Fertigmaß / Zuschnitt: ${fertigBreite} × ${fertigHoehe} mm (${(fertigBreite / 10).toFixed(1)} × ${(fertigHoehe / 10).toFixed(1)} cm)`,
+    ].join("\n");
+
+    setNotizModalTitle(title);
+    setNotizModalText(text);
+    setIsNotizModalOpen(true);
+  };
+
+  // Einzelnes Element aus Merkliste als Notiz speichern
+  const handleSaveItemAsNotiz = (item: GespeichertesMass) => {
+    const title = `Aufmaß: ${item.bezeichnung}`;
+    const text = [
+      `📐 Aufmaß: ${item.profilTitel} [${item.bezeichnung}]`,
+      `• Gemessen: ${item.eingabeBreite} × ${item.eingabeHoehe} mm`,
+      `• Abzüge: Breite -${item.abzugBreite} mm | Höhe -${item.abzugHoehe} mm`,
+      `• Fertigmaß / Zuschnitt: ${item.fertigBreite} × ${item.fertigHoehe} mm (${(item.fertigBreite / 10).toFixed(1)} × ${(item.fertigHoehe / 10).toFixed(1)} cm)`,
+    ].join("\n");
+
+    setNotizModalTitle(title);
+    setNotizModalText(text);
+    setIsNotizModalOpen(true);
+  };
+
+  // Komplette Merkliste als Notiz speichern
+  const handleSaveMerklisteAsNotiz = () => {
+    if (merkliste.length === 0) return;
+
+    const title = `Aufmaßliste (${merkliste.length} Positionen)`;
+    const listLines = merkliste.map(
+      (m, idx) =>
+        `${idx + 1}. ${m.bezeichnung} (${m.profilTitel}):\n   → Zuschnitt: ${m.fertigBreite} × ${m.fertigHoehe} mm (Gemessen: ${m.eingabeBreite} × ${m.eingabeHoehe} mm)`
+    );
+
+    const text = [
+      `📐 Aufmaß-Zusammenfassung (${merkliste.length} Positionen)`,
+      `Erstellt am: ${new Date().toLocaleDateString("de-DE")} um ${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}`,
+      "",
+      ...listLines,
+    ].join("\n");
+
+    setNotizModalTitle(title);
+    setNotizModalText(text);
+    setIsNotizModalOpen(true);
   };
 
   return (
@@ -406,8 +474,8 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
             </div>
           </div>
 
-          {/* Aktionen: Kopieren & Zur Merkliste */}
-          <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+          {/* Aktionen: Kopieren & Zur Merkliste & Als Notiz speichern */}
+          <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2.5 flex-wrap">
             <button
               type="button"
               onClick={() =>
@@ -419,7 +487,7 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
               className="px-4 py-2.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs"
             >
               {copiedId === "main" ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-              <span>Maße kopieren ({fertigBreite} × {fertigHoehe} mm)</span>
+              <span>Maße kopieren</span>
             </button>
 
             <button
@@ -428,7 +496,16 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
               className="px-4 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-white/20 shadow-xs"
             >
               <Plus className="w-4 h-4" />
-              <span>Zur Merkliste hinzufügen</span>
+              <span>Zur Merkliste</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveResultAsNotiz}
+              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-xs border border-emerald-400/30"
+            >
+              <FileText className="w-4 h-4" />
+              <span>📝 Als Notiz speichern</span>
             </button>
           </div>
         </div>
@@ -444,7 +521,7 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
       {/* SCHRITT 4: MERKLISTE / BERECHNETE MAßE */}
       {merkliste.length > 0 && (
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
                 Merkliste ({merkliste.length})
@@ -452,6 +529,15 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
               <span className="text-[11px] text-zinc-400">• Zuletzt berechnet</span>
             </div>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveMerklisteAsNotiz}
+                className="px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-lg transition-colors flex items-center gap-1 cursor-pointer border border-emerald-200 dark:border-emerald-800"
+                title="Alle Maße als zusammengefasste Notiz anlegen"
+              >
+                <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Als Notiz speichern</span>
+              </button>
               <button
                 type="button"
                 onClick={handleCopyAllMerkliste}
@@ -490,10 +576,18 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-sm">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-sm mr-1">
                     {item.fertigBreite} × {item.fertigHoehe} mm
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSaveItemAsNotiz(item)}
+                    className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer"
+                    title="Als Notiz anlegen"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -524,6 +618,22 @@ export function MassRechner({ embeddedIn = "MONTEUR" }: MassRechnerProps) {
             ))}
           </div>
         </div>
+      )}
+
+      {/* Modal zum Speichern als Notiz */}
+      {isNotizModalOpen && (
+        <MonteurNotizModal
+          isOpen={isNotizModalOpen}
+          initialTitle={notizModalTitle}
+          initialCalculationText={notizModalText}
+          bereich={embeddedIn}
+          currentMonteurName={currentMonteurName}
+          onClose={() => setIsNotizModalOpen(false)}
+          onSaved={() => {
+            setIsNotizModalOpen(false);
+            if (onNotizSaved) onNotizSaved();
+          }}
+        />
       )}
     </div>
   );

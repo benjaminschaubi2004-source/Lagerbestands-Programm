@@ -711,7 +711,11 @@ export function TechnikerFinder({
 
           {/* VIEW 3: AUFMAß- / ABZUGSRECHNER */}
           {activeMobileView === "rechner" && (
-            <MassRechner embeddedIn="MONTEUR" />
+            <MassRechner
+              embeddedIn="MONTEUR"
+              currentMonteurName={currentMonteurName}
+              onNotizSaved={onDataChanged}
+            />
           )}
 
           {/* VIEW 4: MELDUNG AN DEN ADMIN */}

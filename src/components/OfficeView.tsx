@@ -690,7 +690,11 @@ export function OfficeView({
           subtitle="Ideen, Systemverbesserungen, Materialprobleme oder Anmerkungen direkt an die Geschäftsleitung senden."
         />
       ) : activeOfficeTab === "rechner" ? (
-        <MassRechner embeddedIn="OFFICE" />
+        <MassRechner
+          embeddedIn="OFFICE"
+          currentMonteurName="Office"
+          onNotizSaved={handleReload}
+        />
       ) : activeOfficeTab === "autos" ? (
         <AutosView initialAutos={autosData} />
       ) : activeOfficeTab === "statistik" ? (

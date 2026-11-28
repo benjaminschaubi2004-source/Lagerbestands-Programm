@@ -6,6 +6,7 @@ import {
   getMonteurNotizen,
   deleteMonteurNotiz,
   toggleMonteurNotizErledigt,
+  sendNotizToOffice,
 } from "@/actions/notizen";
 import { MonteurNotizModal } from "./MonteurNotizModal";
 import { ConfirmModal } from "./ConfirmModal";
@@ -21,14 +22,15 @@ import {
   Package,
   Edit2,
   Trash2,
-  Copy,
   Check,
   Flag,
   Share2,
   RefreshCw,
-  Sparkles,
   Calendar,
   User,
+  Send,
+  Building2,
+  CheckCheck,
 } from "lucide-react";
 
 interface MonteurNotizenViewProps {
@@ -85,7 +87,7 @@ export function MonteurNotizenView({
   const { toast } = useToast();
   const [notizen, setNotizen] = useState<MonteurNotizItem[]>(initialNotizen);
   const [searchTerm, setSearchTerm] = useState("");
-  const [filterStatus, setFilterStatus] = useState<"ALL" | "OFFEN" | "ERLEDIGT">("ALL");
+  const [filterStatus, setFilterStatus] = useState<"ALL" | "OFFEN" | "ERLEDIGT" | "GESENDET">("ALL");
   const [isPending, startTransition] = useTransition();
 
   // Modal-Zustände
@@ -95,6 +97,9 @@ export function MonteurNotizenView({
   // Löschen-Zustand
   const [deletingNotiz, setDeletingNotiz] = useState<MonteurNotizItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Sende-Zustand für einzelne Notizen
+  const [isSendingId, setIsSendingId] = useState<number | null>(null);
 
   // Kopier-Zustand
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -137,6 +142,31 @@ export function MonteurNotizenView({
       }
     } catch {
       toast("Netzwerkfehler.", "error");
+    }
+  };
+
+  // Notiz an das Office senden
+  const handleSendToOffice = async (n: MonteurNotizItem) => {
+    setIsSendingId(n.id);
+    try {
+      const res = await sendNotizToOffice(n.id);
+      if (res.success && res.notiz) {
+        setNotizen((prev) =>
+          prev.map((item) =>
+            item.id === n.id
+              ? { ...item, anOfficeGesendet: true, gesendetAm: new Date() }
+              : item
+          )
+        );
+        toast(`Notiz "${n.titel}" erfolgreich an das Office gesendet!`);
+        if (onNotizenChanged) onNotizenChanged();
+      } else {
+        toast(res.error || "Fehler beim Senden an das Office.", "error");
+      }
+    } catch {
+      toast("Netzwerkfehler beim Senden.", "error");
+    } finally {
+      setIsSendingId(null);
     }
   };
 
@@ -189,6 +219,7 @@ export function MonteurNotizenView({
   // Zähler
   const countOffen = useMemo(() => notizen.filter((n) => !n.erledigt).length, [notizen]);
   const countErledigt = useMemo(() => notizen.filter((n) => n.erledigt).length, [notizen]);
+  const countGesendet = useMemo(() => notizen.filter((n) => n.anOfficeGesendet).length, [notizen]);
 
   // Gefilterte Notizen
   const filteredNotizen = useMemo(() => {
@@ -196,6 +227,7 @@ export function MonteurNotizenView({
       // 1. Status Filter
       if (filterStatus === "OFFEN" && n.erledigt) return false;
       if (filterStatus === "ERLEDIGT" && !n.erledigt) return false;
+      if (filterStatus === "GESENDET" && !n.anOfficeGesendet) return false;
 
       // 2. Volltextsuche
       if (searchTerm.trim() !== "") {
@@ -231,7 +263,7 @@ export function MonteurNotizenView({
   return (
     <div className="space-y-4">
       {/* Top Banner mit Hauptaktion */}
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-800 shadow-xs flex items-center justify-between gap-3">
+      <div className="bg-white dark:bg-zinc-900 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-800 shadow-xs flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
             <FileText className="w-5 h-5" />
@@ -242,8 +274,8 @@ export function MonteurNotizenView({
             </h2>
             <p className="text-xs text-zinc-500 truncate">
               {bereich === "OFFICE"
-                ? "Private Notizen für das Office (Kommissionen, Baustellen & Materialien)"
-                : "Private Notizen für den Monteur (Kommissionen, Baustellen & Materialien)"}
+                ? "Notizen für das Office & übermittelte Notizen der Monteure"
+                : "Private Notizen für den Monteur mit Funktion zum Senden an das Office"}
             </p>
           </div>
         </div>
@@ -288,7 +320,7 @@ export function MonteurNotizenView({
 
         {/* Status Filter-Tabs */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-1 rounded-xl">
+          <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-1 rounded-xl flex-wrap">
             <button
               type="button"
               onClick={() => setFilterStatus("ALL")}
@@ -335,6 +367,23 @@ export function MonteurNotizenView({
                 {countErledigt}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterStatus("GESENDET")}
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                filterStatus === "GESENDET"
+                  ? "bg-indigo-600 text-white shadow-2xs"
+                  : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+              }`}
+            >
+              <span>{bereich === "OFFICE" ? "Vom Monteur" : "An Office"}</span>
+              {countGesendet > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20 text-white font-bold">
+                  {countGesendet}
+                </span>
+              )}
+            </button>
           </div>
 
           <button
@@ -365,7 +414,7 @@ export function MonteurNotizenView({
             <p className="text-xs text-zinc-500 mt-0.5">
               {searchTerm || filterStatus !== "ALL"
                 ? "Filter zurücksetzen oder Suchbegriff anpassen."
-                : "Tippe oben auf '+ Neue Notiz', um Gedanken, Kommissionen oder Baustellen festzuhalten."}
+                : "Tippe oben auf '+ Neue Notiz', um Gedanken, Maße, Kommissionen oder Baustellen festzuhalten."}
             </p>
           </div>
           <button
@@ -398,6 +447,7 @@ export function MonteurNotizenView({
             const isCopied = copiedId === n.id;
             const isEilig = n.prioritaet === "DRINGEND";
             const isWichtig = n.prioritaet === "WICHTIG";
+            const isSentToOffice = Boolean(n.anOfficeGesendet);
 
             return (
               <div
@@ -445,6 +495,16 @@ export function MonteurNotizenView({
                             ⭐ Wichtig
                           </span>
                         )}
+
+                        {/* Status Office-Übermittlung Badge */}
+                        {isSentToOffice ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1">
+                            <Send className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
+                            {bereich === "OFFICE"
+                              ? `Vom Monteur: ${n.monteurName}`
+                              : "An Office übermittelt"}
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Datum & Autor */}
@@ -458,6 +518,14 @@ export function MonteurNotizenView({
                           <Calendar className="w-3 h-3 text-zinc-400" />
                           <span>{formatDate(n.createdAt)}</span>
                         </span>
+                        {n.gesendetAm && (
+                          <>
+                            <span>•</span>
+                            <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                              Gesendet: {formatDate(n.gesendetAm)}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -509,9 +577,9 @@ export function MonteurNotizenView({
                   {n.inhalt}
                 </div>
 
-                {/* Chips für Kommission, Baustelle & Material (falls vergeben) */}
-                {(n.kommission || n.baustelle || n.materialName) && (
-                  <div className="mt-3 pt-2.5 border-t border-black/5 dark:border-white/5 flex flex-wrap gap-1.5">
+                {/* Footer Chips (Kommission, Baustelle, Material) + Senden-Button */}
+                <div className="mt-3 pt-2.5 border-t border-black/5 dark:border-white/5 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex flex-wrap gap-1.5">
                     {n.kommission && (
                       <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 flex items-center gap-1">
                         <Briefcase className="w-3 h-3 text-indigo-500" />
@@ -533,7 +601,21 @@ export function MonteurNotizenView({
                       </span>
                     )}
                   </div>
-                )}
+
+                  {/* Monteur-Aktion: An Office senden Button (wenn noch nicht gesendet) */}
+                  {bereich === "MONTEUR" && !isSentToOffice && (
+                    <button
+                      type="button"
+                      disabled={isSendingId === n.id}
+                      onClick={() => handleSendToOffice(n)}
+                      className="px-2.5 py-1 rounded-lg text-xs font-bold text-indigo-700 dark:text-indigo-300 bg-white/80 dark:bg-zinc-800 hover:bg-indigo-600 hover:text-white dark:hover:bg-indigo-600 border border-indigo-300 dark:border-indigo-700 transition cursor-pointer flex items-center gap-1 shadow-2xs ml-auto"
+                      title="Notiz an das Office übermitteln"
+                    >
+                      <Send className={`w-3 h-3 ${isSendingId === n.id ? "animate-spin" : ""}`} />
+                      <span>{isSendingId === n.id ? "Sendet..." : "An Office senden"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

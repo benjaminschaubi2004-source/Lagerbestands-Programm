@@ -12,6 +12,8 @@ export interface MonteurNotizItem {
   materialName: string | null;
   monteurName: string;
   bereich: "MONTEUR" | "OFFICE" | string;
+  anOfficeGesendet: boolean;
+  gesendetAm: Date | null;
   erledigt: boolean;
   prioritaet: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
@@ -27,6 +29,7 @@ export interface CreateMonteurNotizInput {
   materialName?: string | null;
   monteurName?: string | null;
   bereich?: "MONTEUR" | "OFFICE" | string;
+  anOfficeGesendet?: boolean;
   prioritaet?: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode?: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
 }
@@ -39,6 +42,7 @@ export interface UpdateMonteurNotizInput {
   materialName?: string | null;
   prioritaet?: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode?: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
+  anOfficeGesendet?: boolean;
   erledigt?: boolean;
 }
 
@@ -52,6 +56,8 @@ function mapRowToNotiz(row: any): MonteurNotizItem {
     materialName: row.materialName ?? null,
     monteurName: row.monteurName || "Monteur",
     bereich: row.bereich || "MONTEUR",
+    anOfficeGesendet: Boolean(row.anOfficeGesendet),
+    gesendetAm: row.gesendetAm ? new Date(row.gesendetAm) : null,
     erledigt: Boolean(row.erledigt),
     prioritaet: row.prioritaet || "NORMAL",
     farbcode: row.farbcode || "YELLOW",
@@ -76,6 +82,8 @@ export async function ensureMonteurNotizTable(): Promise<void> {
       "materialName" TEXT,
       "monteurName" TEXT NOT NULL DEFAULT 'Monteur',
       "bereich" TEXT NOT NULL DEFAULT 'MONTEUR',
+      "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false,
+      "gesendetAm" TIMESTAMP(3),
       "erledigt" BOOLEAN NOT NULL DEFAULT false,
       "prioritaet" TEXT NOT NULL DEFAULT 'NORMAL',
       "farbcode" TEXT DEFAULT 'YELLOW',
@@ -84,10 +92,22 @@ export async function ensureMonteurNotizTable(): Promise<void> {
     );
   `);
 
-  // Falls die Tabelle bereits existierte, Spalte 'bereich' nachrüsten
+  // Falls die Tabelle bereits existierte, Spalten nachrüsten
   try {
     await pool.query(`
       ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "bereich" TEXT DEFAULT 'MONTEUR';
+    `);
+  } catch {}
+
+  try {
+    await pool.query(`
+      ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false;
+    `);
+  } catch {}
+
+  try {
+    await pool.query(`
+      ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "gesendetAm" TIMESTAMP(3);
     `);
   } catch {}
 
@@ -98,7 +118,9 @@ export async function ensureMonteurNotizTable(): Promise<void> {
 }
 
 /**
- * Alle Notizen abrufen (optional nach Bereich: "MONTEUR" oder "OFFICE")
+ * Alle Notizen abrufen:
+ * - Bereich "MONTEUR": Zeigt Monteur-Notizen
+ * - Bereich "OFFICE": Zeigt Office-eigene Notizen UND alle vom Monteur an das Office übermittelten Notizen!
  */
 export async function getMonteurNotizen(bereich?: "MONTEUR" | "OFFICE" | string): Promise<MonteurNotizItem[]> {
   try {
@@ -109,12 +131,16 @@ export async function getMonteurNotizen(bereich?: "MONTEUR" | "OFFICE" | string)
 
   try {
     if ((db as any)?.monteurNotiz?.findMany) {
-      const whereClause: any = {};
-      if (bereich && bereich !== "ALL") {
-        whereClause.OR = [
-          { bereich },
-          ...(bereich === "MONTEUR" ? [{ bereich: null }] : []),
-        ];
+      let whereClause: any = undefined;
+
+      if (bereich === "MONTEUR") {
+        whereClause = {
+          OR: [{ bereich: "MONTEUR" }, { bereich: null }],
+        };
+      } else if (bereich === "OFFICE") {
+        whereClause = {
+          OR: [{ bereich: "OFFICE" }, { anOfficeGesendet: true }],
+        };
       }
 
       const list = await (db as any).monteurNotiz.findMany({
@@ -132,9 +158,10 @@ export async function getMonteurNotizen(bereich?: "MONTEUR" | "OFFICE" | string)
     let query = 'SELECT * FROM "MonteurNotiz"';
     const params: any[] = [];
 
-    if (bereich && bereich !== "ALL") {
-      query += ' WHERE "bereich" = $1 OR ("bereich" IS NULL AND $1 = \'MONTEUR\')';
-      params.push(bereich);
+    if (bereich === "MONTEUR") {
+      query += ' WHERE "bereich" = \'MONTEUR\' OR "bereich" IS NULL';
+    } else if (bereich === "OFFICE") {
+      query += ' WHERE "bereich" = \'OFFICE\' OR "anOfficeGesendet" = true';
     }
 
     query += ' ORDER BY "erledigt" ASC, "createdAt" DESC';
@@ -164,6 +191,8 @@ export async function createMonteurNotiz(
   const materialName = input.materialName?.trim() || null;
   const monteurName = input.monteurName?.trim() || "Monteur";
   const bereich = input.bereich?.trim() || "MONTEUR";
+  const anOfficeGesendet = Boolean(input.anOfficeGesendet);
+  const gesendetAm = anOfficeGesendet ? new Date() : null;
   const prioritaet = input.prioritaet?.trim() || "NORMAL";
   const farbcode = input.farbcode?.trim() || "YELLOW";
 
@@ -181,6 +210,8 @@ export async function createMonteurNotiz(
           materialName,
           monteurName,
           bereich,
+          anOfficeGesendet,
+          gesendetAm,
           erledigt: false,
           prioritaet,
           farbcode,
@@ -190,10 +221,10 @@ export async function createMonteurNotiz(
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO "MonteurNotiz" 
-         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "bereich", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, NOW(), NOW())
+         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "bereich", "anOfficeGesendet", "gesendetAm", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10, $11, NOW(), NOW())
          RETURNING *`,
-        [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, monteurName, bereich, prioritaet, farbcode]
+        [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, monteurName, bereich, anOfficeGesendet, gesendetAm, prioritaet, farbcode]
       );
       created = mapRowToNotiz(res.rows[0]);
     }
@@ -209,6 +240,52 @@ export async function createMonteurNotiz(
   } catch (err: any) {
     console.error("Fehler beim Erstellen der Notiz:", err);
     return { success: false, error: err.message || "Fehler beim Speichern der Notiz." };
+  }
+}
+
+/**
+ * Notiz an das Office senden / übermitteln
+ */
+export async function sendNotizToOffice(
+  id: number
+): Promise<{ success: boolean; notiz?: MonteurNotizItem; error?: string }> {
+  try {
+    await ensureMonteurNotizTable();
+
+    const now = new Date();
+    let updated: MonteurNotizItem;
+
+    if ((db as any)?.monteurNotiz?.update) {
+      updated = await (db as any).monteurNotiz.update({
+        where: { id },
+        data: {
+          anOfficeGesendet: true,
+          gesendetAm: now,
+        },
+      });
+    } else {
+      const pool = getDbPool();
+      const res = await pool.query(
+        `UPDATE "MonteurNotiz"
+         SET "anOfficeGesendet" = true, "gesendetAm" = NOW(), "updatedAt" = NOW()
+         WHERE "id" = $1
+         RETURNING *`,
+        [id]
+      );
+      if (!res.rows[0]) return { success: false, error: "Notiz nicht gefunden." };
+      updated = mapRowToNotiz(res.rows[0]);
+    }
+
+    revalidatePath("/monteur");
+    revalidatePath("/techniker");
+    revalidatePath("/office");
+    revalidatePath("/admin");
+    revalidatePath("/");
+
+    return { success: true, notiz: updated };
+  } catch (err: any) {
+    console.error("Fehler beim Senden der Notiz an das Office:", err);
+    return { success: false, error: err.message || "Fehler beim Senden an das Office." };
   }
 }
 
@@ -248,6 +325,15 @@ export async function updateMonteurNotiz(
     const farbcode = input.farbcode !== undefined ? (input.farbcode?.trim() || "YELLOW") : existing.farbcode;
     const erledigt = input.erledigt !== undefined ? Boolean(input.erledigt) : existing.erledigt;
 
+    let anOfficeGesendet = existing.anOfficeGesendet;
+    let gesendetAm = existing.gesendetAm;
+    if (input.anOfficeGesendet !== undefined) {
+      anOfficeGesendet = Boolean(input.anOfficeGesendet);
+      if (anOfficeGesendet && !existing.anOfficeGesendet) {
+        gesendetAm = new Date();
+      }
+    }
+
     let updated: MonteurNotizItem;
 
     if ((db as any)?.monteurNotiz?.update) {
@@ -261,6 +347,8 @@ export async function updateMonteurNotiz(
           materialName,
           prioritaet,
           farbcode,
+          anOfficeGesendet,
+          gesendetAm,
           erledigt,
         },
       });
@@ -269,10 +357,10 @@ export async function updateMonteurNotiz(
       const res = await pool.query(
         `UPDATE "MonteurNotiz"
          SET "titel" = $1, "inhalt" = $2, "kommission" = $3, "baustelle" = $4, "materialName" = $5,
-             "prioritaet" = $6, "farbcode" = $7, "erledigt" = $8, "updatedAt" = NOW()
-         WHERE "id" = $9
+             "prioritaet" = $6, "farbcode" = $7, "anOfficeGesendet" = $8, "gesendetAm" = $9, "erledigt" = $10, "updatedAt" = NOW()
+         WHERE "id" = $11
          RETURNING *`,
-        [titel, inhalt, kommission, baustelle, materialName, prioritaet, farbcode, erledigt, id]
+        [titel, inhalt, kommission, baustelle, materialName, prioritaet, farbcode, anOfficeGesendet, gesendetAm, erledigt, id]
       );
       updated = mapRowToNotiz(res.rows[0]);
     }
