@@ -518,12 +518,17 @@ export function MonteurNotizenView({
                           </span>
                         ) : null}
 
-                        {/* Foto Badge */}
+                        {/* Foto Badge - Klickbar zum Öffnen der Großansicht */}
                         {n.fotoUrl && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 shadow-2xs">
-                            <Camera className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                            Foto
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewImageUrl(n.fotoUrl)}
+                            className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white flex items-center gap-1 shadow-xs cursor-pointer transition hover:scale-105"
+                            title="Foto im Großformat öffnen"
+                          >
+                            <Camera className="w-3 h-3 text-white" />
+                            <span>📷 Foto öffnen</span>
+                          </button>
                         )}
                       </div>
 
@@ -588,33 +593,41 @@ export function MonteurNotizenView({
                   </div>
                 </div>
 
-                {/* Notiz-Inhalt */}
-                <div
-                  className={`mt-2.5 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed ${
-                    n.erledigt ? "text-zinc-500 line-through" : "text-zinc-800 dark:text-zinc-200"
-                  }`}
-                >
-                  {n.inhalt}
-                </div>
+                {/* Notiz-Inhalt (falls Text vorhanden und nicht das Platzhalterwort "(Foto)") */}
+                {n.inhalt && n.inhalt.trim() !== "" && n.inhalt.trim() !== "(Foto)" && (
+                  <div
+                    className={`mt-2.5 text-xs sm:text-sm whitespace-pre-wrap leading-relaxed ${
+                      n.erledigt ? "text-zinc-500 line-through" : "text-zinc-800 dark:text-zinc-200"
+                    }`}
+                  >
+                    {n.inhalt}
+                  </div>
+                )}
 
-                {/* Angehängtes Foto Vorschau */}
+                {/* Angehängtes Foto Vorschau mit Klick zum Vergrößern */}
                 {n.fotoUrl && (
                   <div className="mt-3">
                     <button
                       type="button"
                       onClick={() => setPreviewImageUrl(n.fotoUrl)}
-                      className="group relative rounded-xl overflow-hidden border border-black/10 dark:border-white/10 block max-w-xs sm:max-w-sm max-h-56 bg-black/5 dark:bg-black/30 cursor-zoom-in transition hover:opacity-95"
-                      title="Foto vergrößern"
+                      className="group relative rounded-xl overflow-hidden border-2 border-emerald-500/30 hover:border-emerald-500 block w-full max-w-sm max-h-64 bg-zinc-950/20 dark:bg-zinc-950/60 cursor-pointer transition-all shadow-xs hover:shadow-md text-left"
+                      title="Foto im Großformat öffnen"
                     >
                       <img
                         src={n.fotoUrl}
                         alt={n.titel || "Notizfoto"}
-                        className="w-full max-h-56 object-contain rounded-xl"
+                        className="w-full max-h-64 object-contain rounded-lg transition-transform duration-200 group-hover:scale-[1.02]"
                         loading="lazy"
                       />
-                      <div className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/70 text-white text-[10px] font-bold flex items-center gap-1 opacity-90 group-hover:opacity-100 transition shadow-sm">
-                        <Maximize2 className="w-3 h-3" />
-                        <span>Vergrößern</span>
+                      <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <span className="px-3 py-1.5 rounded-lg bg-black/85 text-white text-xs font-bold flex items-center gap-1.5 shadow-md">
+                          <Maximize2 className="w-4 h-4 text-emerald-400" />
+                          <span>Tippen zum Vergrößern</span>
+                        </span>
+                      </div>
+                      <div className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/75 text-white text-[10px] font-bold flex items-center gap-1 shadow-sm">
+                        <Camera className="w-3 h-3 text-emerald-400" />
+                        <span>Foto öffnen</span>
                       </div>
                     </button>
                   </div>
@@ -720,15 +733,15 @@ export function MonteurNotizenView({
       {/* Lightbox / Foto-Großansicht Modal */}
       {previewImageUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/90 backdrop-blur-md animate-in fade-in duration-150"
           onClick={() => setPreviewImageUrl(null)}
         >
           <div
-            className="relative max-w-4xl max-h-[92vh] bg-zinc-900 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl flex flex-col"
+            className="relative max-w-4xl max-h-[92vh] bg-zinc-900 rounded-2xl overflow-hidden border border-zinc-700 shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="p-3 bg-zinc-900/90 border-b border-zinc-800 flex items-center justify-between">
-              <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
+            <div className="p-3 bg-zinc-900 border-b border-zinc-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
                 <Camera className="w-4 h-4 text-emerald-400" />
                 <span>Foto-Detailansicht</span>
               </span>
@@ -746,12 +759,13 @@ export function MonteurNotizenView({
                   type="button"
                   onClick={() => setPreviewImageUrl(null)}
                   className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition cursor-pointer"
+                  title="Schließen"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
-            <div className="p-2 sm:p-4 flex items-center justify-center overflow-auto max-h-[82vh]">
+            <div className="p-2 sm:p-4 flex items-center justify-center overflow-auto max-h-[82vh] bg-zinc-950">
               <img
                 src={previewImageUrl}
                 alt="Foto in voller Auflösung"

@@ -37,10 +37,11 @@ const nextConfig: NextConfig = {
   // Erlaubt Cross-Origin / LAN-Verbindungen im Entwicklungsmodus (behebt HMR WebSocket-Fehler bei IP-Zugriff)
   allowedDevOrigins: allowedOriginsList,
 
-  // Erlaubt Server Actions über LAN-IPs (verhindert CSRF-Blockaden bei Button-Klicks)
+  // Erlaubt Server Actions über LAN-IPs (verhindert CSRF-Blockaden bei Button-Klicks) und erhöht das Upload-Limit für Fotos
   experimental: {
     serverActions: {
       allowedOrigins: allowedOriginsList,
+      bodySizeLimit: "10mb",
     },
   },
 

@@ -127,7 +127,7 @@ export function MonteurNotizModal({
   useEffect(() => {
     if (notiz) {
       setTitel(notiz.titel || "");
-      setInhalt(notiz.inhalt || "");
+      setInhalt(notiz.inhalt === "(Foto)" ? "" : (notiz.inhalt || ""));
       setKommission(notiz.kommission || "");
       setBaustelle(notiz.baustelle || "");
       setMaterialName(notiz.materialName || "");
@@ -242,14 +242,22 @@ export function MonteurNotizModal({
       return;
     }
 
-    const trimmedTitel = titel.trim() || (trimmedInhalt ? trimmedInhalt.slice(0, 40) : "Foto-Notiz");
+    const trimmedTitel =
+      titel.trim() ||
+      (trimmedInhalt
+        ? trimmedInhalt.slice(0, 40)
+        : materialName.trim()
+        ? `Foto: ${materialName.trim()}`
+        : baustelle.trim()
+        ? `Foto: ${baustelle.trim()}`
+        : "Foto-Notiz");
 
     startTransition(async () => {
       try {
         if (isEditing && notiz) {
           const res = await updateMonteurNotiz(notiz.id, {
             titel: trimmedTitel,
-            inhalt: trimmedInhalt || "(Foto)",
+            inhalt: trimmedInhalt,
             kommission: kommission.trim() || null,
             baustelle: baustelle.trim() || null,
             materialName: materialName.trim() || null,
@@ -269,7 +277,7 @@ export function MonteurNotizModal({
         } else {
           const res = await createMonteurNotiz({
             titel: trimmedTitel,
-            inhalt: trimmedInhalt || "(Foto)",
+            inhalt: trimmedInhalt,
             kommission: kommission.trim() || null,
             baustelle: baustelle.trim() || null,
             materialName: materialName.trim() || null,

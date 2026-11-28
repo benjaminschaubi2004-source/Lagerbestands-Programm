@@ -115,6 +115,15 @@ export async function ensureMonteurNotizTable(): Promise<void> {
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "erledigt" BOOLEAN NOT NULL DEFAULT false;
   `);
 
+  // Alte Notizen bereinigen, bei denen zuvor der Platzhalter "(Foto)" als Inhalt gespeichert wurde
+  try {
+    await pool.query(`
+      UPDATE "MonteurNotiz"
+      SET "inhalt" = ''
+      WHERE "inhalt" = '(Foto)' AND "fotoUrl" IS NOT NULL;
+    `);
+  } catch {}
+
   // Sicherstellen, dass alte Notizen nicht im ActivityLog auftauchen (Datenschutz / Privatsphäre)
   try {
     await pool.query(`
@@ -138,40 +147,6 @@ export async function getMonteurNotizen(
   try {
     await ensureMonteurNotizTable();
 
-    if ((db as any)?.monteurNotiz?.findMany) {
-      let whereClause: any = {};
-      if (bereich === "MONTEUR") {
-        whereClause = {
-          OR: [{ bereich: "MONTEUR" }, { bereich: null }],
-        };
-      } else if (bereich === "OFFICE") {
-        whereClause = {
-          AND: [
-            {
-              OR: [{ bereich: "OFFICE" }, { anOfficeGesendet: true }],
-            },
-            {
-              officeGeloescht: false,
-            },
-          ],
-        };
-      }
-
-      try {
-        const list = await (db as any).monteurNotiz.findMany({
-          where: whereClause,
-          orderBy: [{ erledigt: "asc" }, { createdAt: "desc" }],
-        });
-        return list;
-      } catch (prismaFindErr) {
-        console.warn("Prisma findMany fehlgeschlagen, wechsle auf SQL-Fallback:", prismaFindErr);
-      }
-    }
-  } catch (error) {
-    console.warn("Prisma db.monteurNotiz noch nicht initialisiert, nutze Pool-Fallback:", error);
-  }
-
-  try {
     const pool = getDbPool();
     let query = 'SELECT * FROM "MonteurNotiz"';
     const params: any[] = [];
@@ -197,17 +172,17 @@ export async function getMonteurNotizen(
 export async function createMonteurNotiz(
   input: CreateMonteurNotizInput
 ): Promise<{ success: boolean; notiz?: MonteurNotizItem; error?: string }> {
-  const trimmedTitel = input.titel?.trim() || "Notiz";
-  const trimmedInhalt = input.inhalt?.trim();
+  const trimmedInhalt = input.inhalt !== undefined ? input.inhalt.trim() : "";
+  const fotoUrl = input.fotoUrl?.trim() || null;
 
-  if (!trimmedInhalt) {
-    return { success: false, error: "Der Notiztext darf nicht leer sein." };
+  if (!trimmedInhalt && !fotoUrl) {
+    return { success: false, error: "Bitte Notiztext oder ein Foto eingeben." };
   }
 
+  const trimmedTitel = input.titel?.trim() || (trimmedInhalt ? trimmedInhalt.slice(0, 40) : "Foto-Notiz");
   const kommission = input.kommission?.trim() || null;
   const baustelle = input.baustelle?.trim() || null;
   const materialName = input.materialName?.trim() || null;
-  const fotoUrl = input.fotoUrl?.trim() || null;
   const monteurName = input.monteurName?.trim() || "Monteur";
   const bereich = input.bereich?.trim() || "MONTEUR";
   const anOfficeGesendet = Boolean(input.anOfficeGesendet);
@@ -355,14 +330,14 @@ export async function updateMonteurNotiz(
 
     const titel = input.titel !== undefined ? (input.titel.trim() || "Notiz") : existing.titel;
     const inhalt = input.inhalt !== undefined ? input.inhalt.trim() : existing.inhalt;
-    if (!inhalt) {
-      return { success: false, error: "Der Notiztext darf nicht leer sein." };
+    const fotoUrl = input.fotoUrl !== undefined ? (input.fotoUrl?.trim() || null) : existing.fotoUrl;
+    if (!inhalt && !fotoUrl) {
+      return { success: false, error: "Bitte Notiztext oder ein Foto eingeben." };
     }
 
     const kommission = input.kommission !== undefined ? (input.kommission?.trim() || null) : existing.kommission;
     const baustelle = input.baustelle !== undefined ? (input.baustelle?.trim() || null) : existing.baustelle;
     const materialName = input.materialName !== undefined ? (input.materialName?.trim() || null) : existing.materialName;
-    const fotoUrl = input.fotoUrl !== undefined ? (input.fotoUrl?.trim() || null) : existing.fotoUrl;
     const prioritaet = input.prioritaet !== undefined ? (input.prioritaet?.trim() || "NORMAL") : existing.prioritaet;
     const farbcode = input.farbcode !== undefined ? (input.farbcode?.trim() || "YELLOW") : existing.farbcode;
     const erledigt = input.erledigt !== undefined ? Boolean(input.erledigt) : existing.erledigt;
