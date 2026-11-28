@@ -92,47 +92,43 @@ export async function ensureMonteurNotizTable(): Promise<void> {
     );
   `);
 
-  // Falls die Tabelle bereits existierte, Spalten nachrüsten
+  // Spalten ergänzen, falls Tabelle bereits aus Vorversion existierte
+  await pool.query(`
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "kommission" TEXT;
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "baustelle" TEXT;
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "materialName" TEXT;
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "bereich" TEXT NOT NULL DEFAULT 'MONTEUR';
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "gesendetAm" TIMESTAMP(3);
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "prioritaet" TEXT NOT NULL DEFAULT 'NORMAL';
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "farbcode" TEXT DEFAULT 'YELLOW';
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "erledigt" BOOLEAN NOT NULL DEFAULT false;
+  `);
+
+  // Sicherstellen, dass alte Notizen nicht im ActivityLog auftauchen (Datenschutz / Privatsphäre)
   try {
     await pool.query(`
-      ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "bereich" TEXT DEFAULT 'MONTEUR';
+      DELETE FROM "ActivityLog" 
+      WHERE "aktion" LIKE 'NOTIZ_%';
     `);
-  } catch {}
-
-  try {
-    await pool.query(`
-      ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false;
-    `);
-  } catch {}
-
-  try {
-    await pool.query(`
-      ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "gesendetAm" TIMESTAMP(3);
-    `);
-  } catch {}
-
-  // Bereinigung: Notizen sind privat und gehören nicht ins ActivityLog
-  try {
-    await pool.query(`DELETE FROM "ActivityLog" WHERE "aktion" LIKE 'NOTIZ_%';`);
-  } catch {}
+  } catch {
+    // Falls ActivityLog noch nicht existiert, ignorieren
+  }
 }
 
 /**
- * Alle Notizen abrufen:
- * - Bereich "MONTEUR": Zeigt Monteur-Notizen
- * - Bereich "OFFICE": Zeigt Office-eigene Notizen UND alle vom Monteur an das Office übermittelten Notizen!
+ * Holt alle Notizen für den angegebenen Bereich:
+ * - MONTEUR: Private Notizen des Monteurs (inkl. an Office gesendete)
+ * - OFFICE: Office-eigene Notizen + alle Notizen, die von Monteuren an das Office übermittelt wurden
  */
-export async function getMonteurNotizen(bereich?: "MONTEUR" | "OFFICE" | string): Promise<MonteurNotizItem[]> {
+export async function getMonteurNotizen(
+  bereich: "MONTEUR" | "OFFICE" | string = "MONTEUR"
+): Promise<MonteurNotizItem[]> {
   try {
     await ensureMonteurNotizTable();
-  } catch (err) {
-    console.warn("Hinweis beim Sicherstellen der Notizen-Tabelle:", err);
-  }
 
-  try {
     if ((db as any)?.monteurNotiz?.findMany) {
-      let whereClause: any = undefined;
-
+      let whereClause: any = {};
       if (bereich === "MONTEUR") {
         whereClause = {
           OR: [{ bereich: "MONTEUR" }, { bereich: null }],
@@ -143,11 +139,15 @@ export async function getMonteurNotizen(bereich?: "MONTEUR" | "OFFICE" | string)
         };
       }
 
-      const list = await (db as any).monteurNotiz.findMany({
-        where: whereClause,
-        orderBy: [{ erledigt: "asc" }, { createdAt: "desc" }],
-      });
-      return list;
+      try {
+        const list = await (db as any).monteurNotiz.findMany({
+          where: whereClause,
+          orderBy: [{ erledigt: "asc" }, { createdAt: "desc" }],
+        });
+        return list;
+      } catch (prismaFindErr) {
+        console.warn("Prisma findMany fehlgeschlagen, wechsle auf SQL-Fallback:", prismaFindErr);
+      }
     }
   } catch (error) {
     console.warn("Prisma db.monteurNotiz noch nicht initialisiert, nutze Pool-Fallback:", error);
@@ -198,26 +198,33 @@ export async function createMonteurNotiz(
 
   try {
     await ensureMonteurNotizTable();
-    let created: MonteurNotizItem;
+    let created: MonteurNotizItem | null = null;
 
     if ((db as any)?.monteurNotiz?.create) {
-      created = await (db as any).monteurNotiz.create({
-        data: {
-          titel: trimmedTitel,
-          inhalt: trimmedInhalt,
-          kommission,
-          baustelle,
-          materialName,
-          monteurName,
-          bereich,
-          anOfficeGesendet,
-          gesendetAm,
-          erledigt: false,
-          prioritaet,
-          farbcode,
-        },
-      });
-    } else {
+      try {
+        created = await (db as any).monteurNotiz.create({
+          data: {
+            titel: trimmedTitel,
+            inhalt: trimmedInhalt,
+            kommission,
+            baustelle,
+            materialName,
+            monteurName,
+            bereich,
+            anOfficeGesendet,
+            gesendetAm,
+            erledigt: false,
+            prioritaet,
+            farbcode,
+          },
+        });
+      } catch (prismaCreateErr) {
+        console.warn("Prisma create fehlgeschlagen (nutze SQL-Fallback):", prismaCreateErr);
+        created = null;
+      }
+    }
+
+    if (!created) {
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO "MonteurNotiz" 
@@ -253,17 +260,24 @@ export async function sendNotizToOffice(
     await ensureMonteurNotizTable();
 
     const now = new Date();
-    let updated: MonteurNotizItem;
+    let updated: MonteurNotizItem | null = null;
 
     if ((db as any)?.monteurNotiz?.update) {
-      updated = await (db as any).monteurNotiz.update({
-        where: { id },
-        data: {
-          anOfficeGesendet: true,
-          gesendetAm: now,
-        },
-      });
-    } else {
+      try {
+        updated = await (db as any).monteurNotiz.update({
+          where: { id },
+          data: {
+            anOfficeGesendet: true,
+            gesendetAm: now,
+          },
+        });
+      } catch (prismaUpdateErr) {
+        console.warn("Prisma sendNotizToOffice update fehlgeschlagen (nutze SQL-Fallback):", prismaUpdateErr);
+        updated = null;
+      }
+    }
+
+    if (!updated) {
       const pool = getDbPool();
       const res = await pool.query(
         `UPDATE "MonteurNotiz"
@@ -301,8 +315,13 @@ export async function updateMonteurNotiz(
 
     let existing: MonteurNotizItem | null = null;
     if ((db as any)?.monteurNotiz?.findUnique) {
-      existing = await (db as any).monteurNotiz.findUnique({ where: { id } });
-    } else {
+      try {
+        existing = await (db as any).monteurNotiz.findUnique({ where: { id } });
+      } catch {
+        existing = null;
+      }
+    }
+    if (!existing) {
       const pool = getDbPool();
       const res = await pool.query('SELECT * FROM "MonteurNotiz" WHERE "id" = $1', [id]);
       if (res.rows[0]) existing = mapRowToNotiz(res.rows[0]);
@@ -334,25 +353,32 @@ export async function updateMonteurNotiz(
       }
     }
 
-    let updated: MonteurNotizItem;
+    let updated: MonteurNotizItem | null = null;
 
     if ((db as any)?.monteurNotiz?.update) {
-      updated = await (db as any).monteurNotiz.update({
-        where: { id },
-        data: {
-          titel,
-          inhalt,
-          kommission,
-          baustelle,
-          materialName,
-          prioritaet,
-          farbcode,
-          anOfficeGesendet,
-          gesendetAm,
-          erledigt,
-        },
-      });
-    } else {
+      try {
+        updated = await (db as any).monteurNotiz.update({
+          where: { id },
+          data: {
+            titel,
+            inhalt,
+            kommission,
+            baustelle,
+            materialName,
+            prioritaet,
+            farbcode,
+            anOfficeGesendet,
+            gesendetAm,
+            erledigt,
+          },
+        });
+      } catch (prismaUpdateErr) {
+        console.warn("Prisma updateMonteurNotiz update fehlgeschlagen (nutze SQL-Fallback):", prismaUpdateErr);
+        updated = null;
+      }
+    }
+
+    if (!updated) {
       const pool = getDbPool();
       const res = await pool.query(
         `UPDATE "MonteurNotiz"
@@ -389,16 +415,25 @@ export async function toggleMonteurNotizErledigt(
     await ensureMonteurNotizTable();
 
     let newStatus = false;
+    let handled = false;
 
     if ((db as any)?.monteurNotiz?.findUnique && (db as any)?.monteurNotiz?.update) {
-      const existing = await (db as any).monteurNotiz.findUnique({ where: { id } });
-      if (!existing) return { success: false, error: "Notiz nicht gefunden." };
-      newStatus = !existing.erledigt;
-      await (db as any).monteurNotiz.update({
-        where: { id },
-        data: { erledigt: newStatus },
-      });
-    } else {
+      try {
+        const existing = await (db as any).monteurNotiz.findUnique({ where: { id } });
+        if (existing) {
+          newStatus = !existing.erledigt;
+          await (db as any).monteurNotiz.update({
+            where: { id },
+            data: { erledigt: newStatus },
+          });
+          handled = true;
+        }
+      } catch {
+        handled = false;
+      }
+    }
+
+    if (!handled) {
       const pool = getDbPool();
       const res = await pool.query('SELECT * FROM "MonteurNotiz" WHERE "id" = $1', [id]);
       if (!res.rows[0]) return { success: false, error: "Notiz nicht gefunden." };
@@ -432,9 +467,17 @@ export async function deleteMonteurNotiz(
   try {
     await ensureMonteurNotizTable();
 
+    let handled = false;
     if ((db as any)?.monteurNotiz?.delete) {
-      await (db as any).monteurNotiz.delete({ where: { id } });
-    } else {
+      try {
+        await (db as any).monteurNotiz.delete({ where: { id } });
+        handled = true;
+      } catch {
+        handled = false;
+      }
+    }
+
+    if (!handled) {
       const pool = getDbPool();
       await pool.query('DELETE FROM "MonteurNotiz" WHERE "id" = $1', [id]);
     }
