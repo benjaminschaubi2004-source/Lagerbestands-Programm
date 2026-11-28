@@ -38,13 +38,16 @@ import { MassRechner } from "./MassRechner";
 import { MeldungForm } from "./MeldungForm";
 import { clearAndBackupAllLogs } from "@/actions/logs";
 import { AutoItem } from "@/actions/autos";
-import { MessageSquarePlus } from "lucide-react";
+import { MonteurNotizItem } from "@/actions/notizen";
+import { MonteurNotizenView } from "./MonteurNotizenView";
+import { MessageSquarePlus, FileText } from "lucide-react";
 
 interface TechnikerFinderProps {
   materialien: MaterialWithVarianten[];
   groessen: GroesseWithCount[];
   buchungen?: BuchungInfo[];
   autos?: AutoItem[];
+  initialNotizen?: MonteurNotizItem[];
   currentMonteurName?: string;
   onDataChanged: () => void;
   isStandaloneMobile?: boolean;
@@ -57,6 +60,7 @@ export function TechnikerFinder({
   groessen,
   buchungen = [],
   autos = [],
+  initialNotizen = [],
   currentMonteurName = "Monteur",
   onDataChanged,
   isStandaloneMobile = false,
@@ -85,8 +89,8 @@ export function TechnikerFinder({
     }
   };
 
-  // Aktiver Tab auf Mobile: "buchen" | "schaden" | "rechner" | "meldung" | "journal"
-  const [activeMobileView, setActiveMobileView] = useState<"buchen" | "schaden" | "rechner" | "meldung" | "journal">("buchen");
+  // Aktiver Tab auf Mobile: "buchen" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
+  const [activeMobileView, setActiveMobileView] = useState<"buchen" | "notizen" | "schaden" | "rechner" | "meldung" | "journal">("buchen");
 
   const [selectedMaterialId, setSelectedMaterialId] = useState<number | null>(() => {
     return materialien.length > 0 ? materialien[0].id : null;
@@ -215,12 +219,12 @@ export function TechnikerFinder({
 
       return (
         <div className="w-full max-w-2xl mx-auto space-y-4 pb-16 touch-manipulation">
-          {/* Umschalter für Monteure: Material buchen vs. Auto-Schaden vs. Maß-Rechner vs. Meldung an Admin vs. Journal */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
+          {/* Umschalter für Monteure: Material buchen vs. Notizen vs. Auto-Schaden vs. Maß-Rechner vs. Meldung an Admin vs. Journal */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
             <button
               type="button"
               onClick={() => setActiveMobileView("buchen")}
-              className={`min-h-[44px] py-2 px-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                 activeMobileView === "buchen"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
@@ -232,8 +236,21 @@ export function TechnikerFinder({
 
             <button
               type="button"
+              onClick={() => setActiveMobileView("notizen")}
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+                activeMobileView === "notizen"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
+              }`}
+            >
+              <FileText className="w-4 h-4 shrink-0 text-amber-500" />
+              <span className="truncate">Notizen</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveMobileView("schaden")}
-              className={`min-h-[44px] py-2 px-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                 activeMobileView === "schaden"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
@@ -246,7 +263,7 @@ export function TechnikerFinder({
             <button
               type="button"
               onClick={() => setActiveMobileView("rechner")}
-              className={`min-h-[44px] py-2 px-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                 activeMobileView === "rechner"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
@@ -259,20 +276,20 @@ export function TechnikerFinder({
             <button
               type="button"
               onClick={() => setActiveMobileView("meldung")}
-              className={`min-h-[44px] py-2 px-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                 activeMobileView === "meldung"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
               }`}
             >
               <MessageSquarePlus className="w-4 h-4 shrink-0 text-amber-500" />
-              <span className="truncate">Admin-Meldung</span>
+              <span className="truncate">Meldung</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveMobileView("journal")}
-              className={`min-h-[44px] py-2 px-2.5 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation col-span-2 sm:col-span-1 ${
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                 activeMobileView === "journal"
                   ? "bg-indigo-600 text-white shadow-sm"
                   : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
@@ -671,6 +688,16 @@ export function TechnikerFinder({
           )}
         </div>
       )}
+
+          {/* VIEW: NOTIZEN */}
+          {activeMobileView === "notizen" && (
+            <MonteurNotizenView
+              initialNotizen={initialNotizen}
+              currentMonteurName={currentMonteurName}
+              availableMaterialNames={materialien.map((m) => m.name)}
+              onNotizenChanged={onDataChanged}
+            />
+          )}
 
           {/* VIEW 2: FAHRZEUG-SCHADEN MELDEN */}
           {activeMobileView === "schaden" && (

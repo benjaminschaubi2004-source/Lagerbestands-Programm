@@ -9,6 +9,7 @@ import {
 } from "@/actions/materialien";
 import { GroesseWithCount, getGroessen } from "@/actions/groessen";
 import { AutoItem, getAutos } from "@/actions/autos";
+import { MonteurNotizItem, getMonteurNotizen } from "@/actions/notizen";
 import type { SessionUser } from "@/actions/auth";
 import { TechnikerFinder } from "./TechnikerFinder";
 import { ToastProvider } from "./Toast";
@@ -21,6 +22,7 @@ interface TechnikerClientPageProps {
   initialGroessen: GroesseWithCount[];
   initialBuchungen: BuchungInfo[];
   initialAutos?: AutoItem[];
+  initialNotizen?: MonteurNotizItem[];
   currentUser?: SessionUser | null;
   isLocked?: boolean;
 }
@@ -30,6 +32,7 @@ export function TechnikerClientPage({
   initialGroessen,
   initialBuchungen,
   initialAutos = [],
+  initialNotizen = [],
   currentUser,
   isLocked = false,
 }: TechnikerClientPageProps) {
@@ -37,21 +40,24 @@ export function TechnikerClientPage({
   const [groessen, setGroessen] = useState(initialGroessen);
   const [buchungen, setBuchungen] = useState<BuchungInfo[]>(initialBuchungen);
   const [autos, setAutos] = useState<AutoItem[]>(initialAutos);
+  const [notizen, setNotizen] = useState<MonteurNotizItem[]>(initialNotizen);
   const [isPending, startTransition] = useTransition();
 
   const reloadData = () => {
     startTransition(async () => {
       try {
-        const [mats, grs, buchs, freshAutos] = await Promise.all([
+        const [mats, grs, buchs, freshAutos, freshNotizen] = await Promise.all([
           getMaterialien(),
           getGroessen(),
           getBuchungen(30),
           getAutos(),
+          getMonteurNotizen(),
         ]);
         setMaterialien(mats);
         setGroessen(grs);
         setBuchungen(buchs);
         setAutos(freshAutos);
+        setNotizen(freshNotizen);
       } catch (err) {
         console.error("Fehler beim Laden:", err);
       }
@@ -109,6 +115,7 @@ export function TechnikerClientPage({
             groessen={groessen}
             buchungen={buchungen}
             autos={autos}
+            initialNotizen={notizen}
             currentMonteurName={currentUser ? (currentUser.name || currentUser.username) : "Monteur"}
             onDataChanged={reloadData}
             isStandaloneMobile={true}

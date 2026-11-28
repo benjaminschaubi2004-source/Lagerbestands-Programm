@@ -122,3 +122,19 @@ model WebLink {
   updatedAt    DateTime @updatedAt
 }
 
+model MonteurNotiz {
+  id           Int      @id @default(autoincrement())
+  titel        String   // Betreff oder Kurztitel
+  inhalt       String   // Freier Notiztext
+  kommission   String?  // Optionale Kommission (z.B. "Komm. 1042 / Müller")
+  baustelle    String?  // Optionale Baustelle oder Adresse
+  materialName String?  // Optionales Material oder Artikel
+  monteurName  String   // Name des Monteurs / Erstellers
+  erledigt     Boolean  @default(false)
+  prioritaet   String   @default("NORMAL") // "NORMAL" | "WICHTIG" | "DRINGEND"
+  farbcode     String?  @default("YELLOW") // "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE"
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+
