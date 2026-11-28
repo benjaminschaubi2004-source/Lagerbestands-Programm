@@ -694,6 +694,7 @@ export function TechnikerFinder({
             <MonteurNotizenView
               initialNotizen={initialNotizen}
               currentMonteurName={currentMonteurName}
+              bereich="MONTEUR"
               availableMaterialNames={materialien.map((m) => m.name)}
               onNotizenChanged={onDataChanged}
             />

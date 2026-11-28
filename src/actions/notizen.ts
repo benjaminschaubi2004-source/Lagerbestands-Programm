@@ -2,7 +2,6 @@
 
 import { db, getDbPool } from "@/lib/db";
 import { revalidatePath } from "next/cache";
-import { logActivity } from "@/actions/logs";
 
 export interface MonteurNotizItem {
   id: number;
@@ -12,6 +11,7 @@ export interface MonteurNotizItem {
   baustelle: string | null;
   materialName: string | null;
   monteurName: string;
+  bereich: "MONTEUR" | "OFFICE" | string;
   erledigt: boolean;
   prioritaet: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
@@ -26,6 +26,7 @@ export interface CreateMonteurNotizInput {
   baustelle?: string | null;
   materialName?: string | null;
   monteurName?: string | null;
+  bereich?: "MONTEUR" | "OFFICE" | string;
   prioritaet?: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode?: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
 }
@@ -50,6 +51,7 @@ function mapRowToNotiz(row: any): MonteurNotizItem {
     baustelle: row.baustelle ?? null,
     materialName: row.materialName ?? null,
     monteurName: row.monteurName || "Monteur",
+    bereich: row.bereich || "MONTEUR",
     erledigt: Boolean(row.erledigt),
     prioritaet: row.prioritaet || "NORMAL",
     farbcode: row.farbcode || "YELLOW",
@@ -60,6 +62,7 @@ function mapRowToNotiz(row: any): MonteurNotizItem {
 
 /**
  * Stellt sicher, dass die Tabelle "MonteurNotiz" in PostgreSQL existiert
+ * und entfernt alle bisherigen Notiz-Einträge aus dem ActivityLog, da Notizen streng privat sind.
  */
 export async function ensureMonteurNotizTable(): Promise<void> {
   const pool = getDbPool();
@@ -72,6 +75,7 @@ export async function ensureMonteurNotizTable(): Promise<void> {
       "baustelle" TEXT,
       "materialName" TEXT,
       "monteurName" TEXT NOT NULL DEFAULT 'Monteur',
+      "bereich" TEXT NOT NULL DEFAULT 'MONTEUR',
       "erledigt" BOOLEAN NOT NULL DEFAULT false,
       "prioritaet" TEXT NOT NULL DEFAULT 'NORMAL',
       "farbcode" TEXT DEFAULT 'YELLOW',
@@ -79,12 +83,24 @@ export async function ensureMonteurNotizTable(): Promise<void> {
       "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  // Falls die Tabelle bereits existierte, Spalte 'bereich' nachrüsten
+  try {
+    await pool.query(`
+      ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "bereich" TEXT DEFAULT 'MONTEUR';
+    `);
+  } catch {}
+
+  // Bereinigung: Notizen sind privat und gehören nicht ins ActivityLog
+  try {
+    await pool.query(`DELETE FROM "ActivityLog" WHERE "aktion" LIKE 'NOTIZ_%';`);
+  } catch {}
 }
 
 /**
- * Alle Notizen abrufen (offene Notizen zuerst, dann nach Erstellungsdatum)
+ * Alle Notizen abrufen (optional nach Bereich: "MONTEUR" oder "OFFICE")
  */
-export async function getMonteurNotizen(): Promise<MonteurNotizItem[]> {
+export async function getMonteurNotizen(bereich?: "MONTEUR" | "OFFICE" | string): Promise<MonteurNotizItem[]> {
   try {
     await ensureMonteurNotizTable();
   } catch (err) {
@@ -93,7 +109,16 @@ export async function getMonteurNotizen(): Promise<MonteurNotizItem[]> {
 
   try {
     if ((db as any)?.monteurNotiz?.findMany) {
+      const whereClause: any = {};
+      if (bereich && bereich !== "ALL") {
+        whereClause.OR = [
+          { bereich },
+          ...(bereich === "MONTEUR" ? [{ bereich: null }] : []),
+        ];
+      }
+
       const list = await (db as any).monteurNotiz.findMany({
+        where: whereClause,
         orderBy: [{ erledigt: "asc" }, { createdAt: "desc" }],
       });
       return list;
@@ -104,18 +129,25 @@ export async function getMonteurNotizen(): Promise<MonteurNotizItem[]> {
 
   try {
     const pool = getDbPool();
-    const res = await pool.query(
-      'SELECT * FROM "MonteurNotiz" ORDER BY "erledigt" ASC, "createdAt" DESC'
-    );
+    let query = 'SELECT * FROM "MonteurNotiz"';
+    const params: any[] = [];
+
+    if (bereich && bereich !== "ALL") {
+      query += ' WHERE "bereich" = $1 OR ("bereich" IS NULL AND $1 = \'MONTEUR\')';
+      params.push(bereich);
+    }
+
+    query += ' ORDER BY "erledigt" ASC, "createdAt" DESC';
+    const res = await pool.query(query, params);
     return res.rows.map(mapRowToNotiz);
   } catch (err) {
-    console.error("Fehler beim Laden der Monteur-Notizen aus Postgres:", err);
+    console.error("Fehler beim Laden der Notizen aus Postgres:", err);
     return [];
   }
 }
 
 /**
- * Neue Notiz für Monteur erstellen
+ * Neue Notiz erstellen (KEIN Audit-Log, streng privat)
  */
 export async function createMonteurNotiz(
   input: CreateMonteurNotizInput
@@ -131,6 +163,7 @@ export async function createMonteurNotiz(
   const baustelle = input.baustelle?.trim() || null;
   const materialName = input.materialName?.trim() || null;
   const monteurName = input.monteurName?.trim() || "Monteur";
+  const bereich = input.bereich?.trim() || "MONTEUR";
   const prioritaet = input.prioritaet?.trim() || "NORMAL";
   const farbcode = input.farbcode?.trim() || "YELLOW";
 
@@ -147,6 +180,7 @@ export async function createMonteurNotiz(
           baustelle,
           materialName,
           monteurName,
+          bereich,
           erledigt: false,
           prioritaet,
           farbcode,
@@ -156,40 +190,30 @@ export async function createMonteurNotiz(
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO "MonteurNotiz" 
-         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, false, $7, $8, NOW(), NOW())
+         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "bereich", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8, $9, NOW(), NOW())
          RETURNING *`,
-        [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, monteurName, prioritaet, farbcode]
+        [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, monteurName, bereich, prioritaet, farbcode]
       );
       created = mapRowToNotiz(res.rows[0]);
     }
 
-    const tags: string[] = [];
-    if (kommission) tags.push(`Komm: ${kommission}`);
-    if (baustelle) tags.push(`Baustelle: ${baustelle}`);
-    if (materialName) tags.push(`Material: ${materialName}`);
-
-    await logActivity({
-      bereich: "TECHNIKER",
-      aktion: "NOTIZ_CREATE",
-      beschreibung: `Notiz erstellt von ${monteurName}: "${trimmedTitel}"`,
-      details: tags.length > 0 ? tags.join(" | ") : undefined,
-    });
-
+    // HINWEIS: Keine ActivityLog-Einträge für Notizen (private Notizen)!
     revalidatePath("/monteur");
     revalidatePath("/techniker");
+    revalidatePath("/office");
     revalidatePath("/admin");
     revalidatePath("/");
 
     return { success: true, notiz: created };
   } catch (err: any) {
-    console.error("Fehler beim Erstellen der Monteur-Notiz:", err);
+    console.error("Fehler beim Erstellen der Notiz:", err);
     return { success: false, error: err.message || "Fehler beim Speichern der Notiz." };
   }
 }
 
 /**
- * Bestehende Notiz aktualisieren
+ * Bestehende Notiz aktualisieren (KEIN Audit-Log)
  */
 export async function updateMonteurNotiz(
   id: number,
@@ -253,14 +277,10 @@ export async function updateMonteurNotiz(
       updated = mapRowToNotiz(res.rows[0]);
     }
 
-    await logActivity({
-      bereich: "TECHNIKER",
-      aktion: "NOTIZ_UPDATE",
-      beschreibung: `Notiz geändert: "${titel}" (${erledigt ? "Erledigt" : "Offen"})`,
-    });
-
+    // HINWEIS: Keine ActivityLog-Einträge für Notizen (private Notizen)!
     revalidatePath("/monteur");
     revalidatePath("/techniker");
+    revalidatePath("/office");
     revalidatePath("/admin");
     revalidatePath("/");
 
@@ -272,7 +292,7 @@ export async function updateMonteurNotiz(
 }
 
 /**
- * Status Erledigt umschalten (schneller Ein-Klick-Toggle)
+ * Status Erledigt umschalten (KEIN Audit-Log)
  */
 export async function toggleMonteurNotizErledigt(
   id: number
@@ -281,13 +301,11 @@ export async function toggleMonteurNotizErledigt(
     await ensureMonteurNotizTable();
 
     let newStatus = false;
-    let notizTitel = `ID #${id}`;
 
     if ((db as any)?.monteurNotiz?.findUnique && (db as any)?.monteurNotiz?.update) {
       const existing = await (db as any).monteurNotiz.findUnique({ where: { id } });
       if (!existing) return { success: false, error: "Notiz nicht gefunden." };
       newStatus = !existing.erledigt;
-      notizTitel = existing.titel;
       await (db as any).monteurNotiz.update({
         where: { id },
         data: { erledigt: newStatus },
@@ -297,21 +315,16 @@ export async function toggleMonteurNotizErledigt(
       const res = await pool.query('SELECT * FROM "MonteurNotiz" WHERE "id" = $1', [id]);
       if (!res.rows[0]) return { success: false, error: "Notiz nicht gefunden." };
       newStatus = !res.rows[0].erledigt;
-      notizTitel = res.rows[0].titel;
       await pool.query(
         'UPDATE "MonteurNotiz" SET "erledigt" = $1, "updatedAt" = NOW() WHERE "id" = $2',
         [newStatus, id]
       );
     }
 
-    await logActivity({
-      bereich: "TECHNIKER",
-      aktion: "NOTIZ_TOGGLE",
-      beschreibung: `Notiz "${notizTitel}" als ${newStatus ? "ERLEDIGT" : "OFFEN"} markiert.`,
-    });
-
+    // HINWEIS: Keine ActivityLog-Einträge für Notizen (private Notizen)!
     revalidatePath("/monteur");
     revalidatePath("/techniker");
+    revalidatePath("/office");
     revalidatePath("/admin");
     revalidatePath("/");
 
@@ -323,7 +336,7 @@ export async function toggleMonteurNotizErledigt(
 }
 
 /**
- * Notiz löschen
+ * Notiz löschen (KEIN Audit-Log)
  */
 export async function deleteMonteurNotiz(
   id: number
@@ -331,26 +344,17 @@ export async function deleteMonteurNotiz(
   try {
     await ensureMonteurNotizTable();
 
-    let notizTitel = `ID #${id}`;
     if ((db as any)?.monteurNotiz?.delete) {
-      const existing = await (db as any).monteurNotiz.findUnique({ where: { id } });
-      if (existing) notizTitel = existing.titel;
       await (db as any).monteurNotiz.delete({ where: { id } });
     } else {
       const pool = getDbPool();
-      const res = await pool.query('SELECT "titel" FROM "MonteurNotiz" WHERE "id" = $1', [id]);
-      if (res.rows[0]) notizTitel = res.rows[0].titel;
       await pool.query('DELETE FROM "MonteurNotiz" WHERE "id" = $1', [id]);
     }
 
-    await logActivity({
-      bereich: "TECHNIKER",
-      aktion: "NOTIZ_DELETE",
-      beschreibung: `Notiz gelöscht: "${notizTitel}"`,
-    });
-
+    // HINWEIS: Keine ActivityLog-Einträge für Notizen (private Notizen)!
     revalidatePath("/monteur");
     revalidatePath("/techniker");
+    revalidatePath("/office");
     revalidatePath("/admin");
     revalidatePath("/");
 

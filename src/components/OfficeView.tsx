@@ -5,11 +5,13 @@ import { MaterialWithVarianten, getMaterialien, updateVarianteUrl } from "@/acti
 import { LagerStatistikData, getLagerStatistik } from "@/actions/statistik";
 import { AutoItem, getAutos } from "@/actions/autos";
 import { WebLinkItem, getWebLinks } from "@/actions/links";
+import { MonteurNotizItem, getMonteurNotizen } from "@/actions/notizen";
 import { StatistikView } from "./StatistikView";
 import { AutosView } from "./AutosView";
 import { MassRechner } from "./MassRechner";
 import { MeldungForm } from "./MeldungForm";
 import { WebLinksView } from "./WebLinksView";
+import { MonteurNotizenView } from "./MonteurNotizenView";
 import {
   Search,
   Filter,
@@ -40,6 +42,7 @@ import {
   Edit2,
   Globe,
   Mail,
+  FileText,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { BestellModal, ModalVarianteTarget } from "./BestellModal";
@@ -51,6 +54,7 @@ interface OfficeViewProps {
   initialStatistik?: LagerStatistikData | null;
   initialAutos?: AutoItem[];
   initialLinks?: WebLinkItem[];
+  initialNotizen?: MonteurNotizItem[];
 }
 
 type StatusFilterType = "ALL" | "CRITICAL" | "OUT_OF_STOCK" | "ORDERED" | "OK";
@@ -84,13 +88,17 @@ export function OfficeView({
   initialStatistik,
   initialAutos,
   initialLinks,
+  initialNotizen,
 }: OfficeViewProps) {
   const { toast } = useToast();
   const [materialien, setMaterialien] = useState<MaterialWithVarianten[]>(initialMaterialien);
-  const [activeOfficeTab, setActiveOfficeTab] = useState<"tabelle" | "statistik" | "autos" | "rechner" | "meldung" | "links">("tabelle");
+  const [activeOfficeTab, setActiveOfficeTab] = useState<
+    "tabelle" | "statistik" | "autos" | "rechner" | "meldung" | "links" | "notizen"
+  >("tabelle");
   const [statistikData, setStatistikData] = useState<LagerStatistikData | null>(initialStatistik || null);
   const [autosData, setAutosData] = useState<AutoItem[]>(initialAutos || []);
   const [linksData, setLinksData] = useState<WebLinkItem[]>(initialLinks || []);
+  const [notizenData, setNotizenData] = useState<MonteurNotizItem[]>(initialNotizen || []);
   const [isPending, startTransition] = useTransition();
 
   // Filter-Zustände
@@ -153,21 +161,31 @@ export function OfficeView({
     }
   }, [initialLinks]);
 
+  React.useEffect(() => {
+    if (initialNotizen) {
+      setNotizenData(initialNotizen);
+    } else {
+      getMonteurNotizen("OFFICE").then(setNotizenData).catch(() => {});
+    }
+  }, [initialNotizen]);
+
   // Daten neu laden (Live-Refresh)
   const handleReload = () => {
     startTransition(async () => {
       try {
-        const [freshMats, freshStat, freshAutos, freshLinks] = await Promise.all([
+        const [freshMats, freshStat, freshAutos, freshLinks, freshNotizen] = await Promise.all([
           getMaterialien(),
           getLagerStatistik(),
           getAutos(),
           getWebLinks(),
+          getMonteurNotizen("OFFICE"),
         ]);
         setMaterialien(freshMats);
         setStatistikData(freshStat);
         setAutosData(freshAutos);
         setLinksData(freshLinks);
-        toast("Bestands-, Statistik-, Fahrzeug- und Linkdaten aktualisiert.");
+        setNotizenData(freshNotizen);
+        toast("Bestands-, Statistik-, Fahrzeug-, Link- und Notizdaten aktualisiert.");
       } catch (err) {
         toast("Fehler beim Aktualisieren der Daten.", "error");
       }
@@ -593,6 +611,30 @@ export function OfficeView({
 
           <button
             type="button"
+            onClick={() => setActiveOfficeTab("notizen")}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+              activeOfficeTab === "notizen"
+                ? "bg-blue-600 text-white shadow-xs"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+          >
+            <FileText className="w-4 h-4 text-amber-500" />
+            <span>📝 Notizen</span>
+            {notizenData.filter((n) => !n.erledigt).length > 0 && (
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                  activeOfficeTab === "notizen"
+                    ? "bg-white/20 text-white"
+                    : "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300"
+                }`}
+              >
+                {notizenData.filter((n) => !n.erledigt).length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveOfficeTab("rechner")}
             className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 ${
               activeOfficeTab === "rechner"
@@ -630,7 +672,15 @@ export function OfficeView({
         </button>
       </div>
 
-      {activeOfficeTab === "links" ? (
+      {activeOfficeTab === "notizen" ? (
+        <MonteurNotizenView
+          initialNotizen={notizenData}
+          currentMonteurName="Office"
+          bereich="OFFICE"
+          availableMaterialNames={uniqueMaterialNames}
+          onNotizenChanged={handleReload}
+        />
+      ) : activeOfficeTab === "links" ? (
         <WebLinksView initialLinks={linksData} onLinksChanged={handleReload} />
       ) : activeOfficeTab === "meldung" ? (
         <MeldungForm

@@ -130,6 +130,7 @@ model MonteurNotiz {
   baustelle    String?  // Optionale Baustelle oder Adresse
   materialName String?  // Optionales Material oder Artikel
   monteurName  String   // Name des Monteurs / Erstellers
+  bereich      String?  @default("MONTEUR") // "MONTEUR" | "OFFICE"
   erledigt     Boolean  @default(false)
   prioritaet   String   @default("NORMAL") // "NORMAL" | "WICHTIG" | "DRINGEND"
   farbcode     String?  @default("YELLOW") // "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE"

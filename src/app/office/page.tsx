@@ -2,6 +2,7 @@ import { getMaterialien } from "@/actions/materialien";
 import { getLagerStatistik } from "@/actions/statistik";
 import { getAutos } from "@/actions/autos";
 import { getWebLinks } from "@/actions/links";
+import { getMonteurNotizen } from "@/actions/notizen";
 import { protectRoute } from "@/lib/auth";
 import { OfficeView } from "@/components/OfficeView";
 import { ToastProvider } from "@/components/Toast";
@@ -13,17 +14,18 @@ export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Office-Übersicht – Lagerliste",
-  description: "Readonly-Bestandsübersicht, Statistiken, Fuhrpark und wichtige Webseiten",
+  description: "Readonly-Bestandsübersicht, Statistiken, Fuhrpark, wichtige Webseiten und Notizen",
 };
 
 export default async function OfficePage() {
   const { currentUser } = await protectRoute(["OFFICE", "ADMIN"], "/office");
 
-  const [materialien, statistik, autos, links] = await Promise.all([
+  const [materialien, statistik, autos, links, notizen] = await Promise.all([
     getMaterialien(),
     getLagerStatistik(),
     getAutos(),
     getWebLinks(),
+    getMonteurNotizen("OFFICE"),
   ]);
 
   return (
@@ -69,6 +71,7 @@ export default async function OfficePage() {
             initialStatistik={statistik}
             initialAutos={autos}
             initialLinks={links}
+            initialNotizen={notizen}
           />
         </main>
       </div>

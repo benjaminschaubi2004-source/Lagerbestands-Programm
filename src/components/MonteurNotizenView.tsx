@@ -34,6 +34,7 @@ import {
 interface MonteurNotizenViewProps {
   initialNotizen?: MonteurNotizItem[];
   currentMonteurName?: string;
+  bereich?: "MONTEUR" | "OFFICE" | string;
   availableMaterialNames?: string[];
   onNotizenChanged?: () => void;
 }
@@ -77,6 +78,7 @@ const COLOR_MAP: Record<
 export function MonteurNotizenView({
   initialNotizen = [],
   currentMonteurName = "Monteur",
+  bereich = "MONTEUR",
   availableMaterialNames = [],
   onNotizenChanged,
 }: MonteurNotizenViewProps) {
@@ -102,15 +104,15 @@ export function MonteurNotizenView({
     if (initialNotizen && initialNotizen.length > 0) {
       setNotizen(initialNotizen);
     } else {
-      getMonteurNotizen().then(setNotizen).catch(() => {});
+      getMonteurNotizen(bereich).then(setNotizen).catch(() => {});
     }
-  }, [initialNotizen]);
+  }, [initialNotizen, bereich]);
 
   // Daten neu laden
   const handleReload = () => {
     startTransition(async () => {
       try {
-        const fresh = await getMonteurNotizen();
+        const fresh = await getMonteurNotizen(bereich);
         setNotizen(fresh);
         toast("Notizen aktualisiert.");
         if (onNotizenChanged) onNotizenChanged();
@@ -236,10 +238,12 @@ export function MonteurNotizenView({
           </div>
           <div className="min-w-0">
             <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 truncate">
-              Monteur-Notizblock
+              {bereich === "OFFICE" ? "Office-Notizblock" : "Monteur-Notizblock"}
             </h2>
             <p className="text-xs text-zinc-500 truncate">
-              Freie Notizen mit Baustellen, Kommissionen &amp; Materialien verknüpfen
+              {bereich === "OFFICE"
+                ? "Private Notizen für das Office (Kommissionen, Baustellen & Materialien)"
+                : "Private Notizen für den Monteur (Kommissionen, Baustellen & Materialien)"}
             </p>
           </div>
         </div>
@@ -542,6 +546,7 @@ export function MonteurNotizenView({
           isOpen={isModalOpen}
           notiz={editingNotiz}
           currentMonteurName={currentMonteurName}
+          bereich={bereich}
           availableMaterialNames={availableMaterialNames}
           onClose={() => {
             setIsModalOpen(false);

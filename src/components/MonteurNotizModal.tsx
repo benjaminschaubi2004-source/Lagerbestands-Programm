@@ -23,6 +23,7 @@ interface MonteurNotizModalProps {
   isOpen: boolean;
   notiz?: MonteurNotizItem | null;
   currentMonteurName?: string;
+  bereich?: "MONTEUR" | "OFFICE" | string;
   availableMaterialNames?: string[];
   onClose: () => void;
   onSaved: (savedNotiz: MonteurNotizItem) => void;
@@ -40,6 +41,7 @@ export function MonteurNotizModal({
   isOpen,
   notiz,
   currentMonteurName = "Monteur",
+  bereich = "MONTEUR",
   availableMaterialNames = [],
   onClose,
   onSaved,
@@ -121,6 +123,7 @@ export function MonteurNotizModal({
             baustelle: baustelle.trim() || null,
             materialName: materialName.trim() || null,
             monteurName: currentMonteurName,
+            bereich,
             prioritaet,
             farbcode,
           });
