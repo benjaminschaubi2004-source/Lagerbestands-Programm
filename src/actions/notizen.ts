@@ -10,6 +10,7 @@ export interface MonteurNotizItem {
   kommission: string | null;
   baustelle: string | null;
   materialName: string | null;
+  fotoUrl: string | null;
   monteurName: string;
   bereich: "MONTEUR" | "OFFICE" | string;
   anOfficeGesendet: boolean;
@@ -28,6 +29,7 @@ export interface CreateMonteurNotizInput {
   kommission?: string | null;
   baustelle?: string | null;
   materialName?: string | null;
+  fotoUrl?: string | null;
   monteurName?: string | null;
   bereich?: "MONTEUR" | "OFFICE" | string;
   anOfficeGesendet?: boolean;
@@ -41,6 +43,7 @@ export interface UpdateMonteurNotizInput {
   kommission?: string | null;
   baustelle?: string | null;
   materialName?: string | null;
+  fotoUrl?: string | null;
   prioritaet?: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode?: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
   anOfficeGesendet?: boolean;
@@ -55,6 +58,7 @@ function mapRowToNotiz(row: any): MonteurNotizItem {
     kommission: row.kommission ?? null,
     baustelle: row.baustelle ?? null,
     materialName: row.materialName ?? null,
+    fotoUrl: row.fotoUrl ?? null,
     monteurName: row.monteurName || "Monteur",
     bereich: row.bereich || "MONTEUR",
     anOfficeGesendet: Boolean(row.anOfficeGesendet),
@@ -82,6 +86,7 @@ export async function ensureMonteurNotizTable(): Promise<void> {
       "kommission" TEXT,
       "baustelle" TEXT,
       "materialName" TEXT,
+      "fotoUrl" TEXT,
       "monteurName" TEXT NOT NULL DEFAULT 'Monteur',
       "bereich" TEXT NOT NULL DEFAULT 'MONTEUR',
       "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false,
@@ -100,6 +105,7 @@ export async function ensureMonteurNotizTable(): Promise<void> {
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "kommission" TEXT;
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "baustelle" TEXT;
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "materialName" TEXT;
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "fotoUrl" TEXT;
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "bereich" TEXT NOT NULL DEFAULT 'MONTEUR';
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false;
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "gesendetAm" TIMESTAMP(3);
@@ -201,6 +207,7 @@ export async function createMonteurNotiz(
   const kommission = input.kommission?.trim() || null;
   const baustelle = input.baustelle?.trim() || null;
   const materialName = input.materialName?.trim() || null;
+  const fotoUrl = input.fotoUrl?.trim() || null;
   const monteurName = input.monteurName?.trim() || "Monteur";
   const bereich = input.bereich?.trim() || "MONTEUR";
   const anOfficeGesendet = Boolean(input.anOfficeGesendet);
@@ -221,6 +228,7 @@ export async function createMonteurNotiz(
             kommission,
             baustelle,
             materialName,
+            fotoUrl,
             monteurName,
             bereich,
             anOfficeGesendet,
@@ -241,10 +249,10 @@ export async function createMonteurNotiz(
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO "MonteurNotiz" 
-         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "bereich", "anOfficeGesendet", "gesendetAm", "officeGeloescht", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, false, $10, $11, NOW(), NOW())
+         ("titel", "inhalt", "kommission", "baustelle", "materialName", "fotoUrl", "monteurName", "bereich", "anOfficeGesendet", "gesendetAm", "officeGeloescht", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, false, false, $11, $12, NOW(), NOW())
          RETURNING *`,
-        [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, monteurName, bereich, anOfficeGesendet, gesendetAm, prioritaet, farbcode]
+        [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, fotoUrl, monteurName, bereich, anOfficeGesendet, gesendetAm, prioritaet, farbcode]
       );
       created = mapRowToNotiz(res.rows[0]);
     }
@@ -354,6 +362,7 @@ export async function updateMonteurNotiz(
     const kommission = input.kommission !== undefined ? (input.kommission?.trim() || null) : existing.kommission;
     const baustelle = input.baustelle !== undefined ? (input.baustelle?.trim() || null) : existing.baustelle;
     const materialName = input.materialName !== undefined ? (input.materialName?.trim() || null) : existing.materialName;
+    const fotoUrl = input.fotoUrl !== undefined ? (input.fotoUrl?.trim() || null) : existing.fotoUrl;
     const prioritaet = input.prioritaet !== undefined ? (input.prioritaet?.trim() || "NORMAL") : existing.prioritaet;
     const farbcode = input.farbcode !== undefined ? (input.farbcode?.trim() || "YELLOW") : existing.farbcode;
     const erledigt = input.erledigt !== undefined ? Boolean(input.erledigt) : existing.erledigt;
@@ -385,6 +394,7 @@ export async function updateMonteurNotiz(
             kommission,
             baustelle,
             materialName,
+            fotoUrl,
             prioritaet,
             farbcode,
             anOfficeGesendet,
@@ -403,11 +413,11 @@ export async function updateMonteurNotiz(
       const pool = getDbPool();
       const res = await pool.query(
         `UPDATE "MonteurNotiz"
-         SET "titel" = $1, "inhalt" = $2, "kommission" = $3, "baustelle" = $4, "materialName" = $5,
-             "prioritaet" = $6, "farbcode" = $7, "anOfficeGesendet" = $8, "gesendetAm" = $9, "officeGeloescht" = $10, "erledigt" = $11, "updatedAt" = NOW()
-         WHERE "id" = $12
+         SET "titel" = $1, "inhalt" = $2, "kommission" = $3, "baustelle" = $4, "materialName" = $5, "fotoUrl" = $6,
+             "prioritaet" = $7, "farbcode" = $8, "anOfficeGesendet" = $9, "gesendetAm" = $10, "officeGeloescht" = $11, "erledigt" = $12, "updatedAt" = NOW()
+         WHERE "id" = $13
          RETURNING *`,
-        [titel, inhalt, kommission, baustelle, materialName, prioritaet, farbcode, anOfficeGesendet, gesendetAm, officeGeloescht, erledigt, id]
+        [titel, inhalt, kommission, baustelle, materialName, fotoUrl, prioritaet, farbcode, anOfficeGesendet, gesendetAm, officeGeloescht, erledigt, id]
       );
       updated = mapRowToNotiz(res.rows[0]);
     }

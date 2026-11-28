@@ -134,6 +134,7 @@ model MonteurNotiz {
   anOfficeGesendet Boolean   @default(false)     // An Office übermittelt
   gesendetAm       DateTime? // Zeitpunkt der Übermittlung
   officeGeloescht  Boolean   @default(false)     // Vom Office ausgeblendet/gelöscht
+  fotoUrl          String?   // Foto / Bild als Data-URL oder Bildlink
   erledigt         Boolean   @default(false)
   prioritaet   String   @default("NORMAL") // "NORMAL" | "WICHTIG" | "DRINGEND"
   farbcode     String?  @default("YELLOW") // "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE"

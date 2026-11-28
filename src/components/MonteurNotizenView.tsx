@@ -31,6 +31,10 @@ import {
   Send,
   Building2,
   CheckCheck,
+  Camera,
+  Maximize2,
+  Download,
+  X,
 } from "lucide-react";
 
 interface MonteurNotizenViewProps {
@@ -103,6 +107,9 @@ export function MonteurNotizenView({
 
   // Kopier-Zustand
   const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  // Foto-Lightbox Zustand
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   // Sync initialNotizen
   React.useEffect(() => {
@@ -202,6 +209,7 @@ export function MonteurNotizenView({
     if (n.kommission) lines.push(`💼 Kommission: ${n.kommission}`);
     if (n.baustelle) lines.push(`📍 Baustelle: ${n.baustelle}`);
     if (n.materialName) lines.push(`📦 Material: ${n.materialName}`);
+    if (n.fotoUrl) lines.push(`📷 [Foto beigefügt]`);
     lines.push("");
     lines.push(n.inhalt);
     lines.push(`\n— Notiert von ${n.monteurName}`);
@@ -509,6 +517,14 @@ export function MonteurNotizenView({
                               : "An Office übermittelt"}
                           </span>
                         ) : null}
+
+                        {/* Foto Badge */}
+                        {n.fotoUrl && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1 shadow-2xs">
+                            <Camera className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            Foto
+                          </span>
+                        )}
                       </div>
 
                       {/* Datum & Autor */}
@@ -580,6 +596,29 @@ export function MonteurNotizenView({
                 >
                   {n.inhalt}
                 </div>
+
+                {/* Angehängtes Foto Vorschau */}
+                {n.fotoUrl && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewImageUrl(n.fotoUrl)}
+                      className="group relative rounded-xl overflow-hidden border border-black/10 dark:border-white/10 block max-w-xs sm:max-w-sm max-h-56 bg-black/5 dark:bg-black/30 cursor-zoom-in transition hover:opacity-95"
+                      title="Foto vergrößern"
+                    >
+                      <img
+                        src={n.fotoUrl}
+                        alt={n.titel || "Notizfoto"}
+                        className="w-full max-h-56 object-contain rounded-xl"
+                        loading="lazy"
+                      />
+                      <div className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-black/70 text-white text-[10px] font-bold flex items-center gap-1 opacity-90 group-hover:opacity-100 transition shadow-sm">
+                        <Maximize2 className="w-3 h-3" />
+                        <span>Vergrößern</span>
+                      </div>
+                    </button>
+                  </div>
+                )}
 
                 {/* Footer Chips (Kommission, Baustelle, Material) + Senden-Button */}
                 <div className="mt-3 pt-2.5 border-t border-black/5 dark:border-white/5 flex items-center justify-between gap-2 flex-wrap">
@@ -676,6 +715,51 @@ export function MonteurNotizenView({
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeletingNotiz(null)}
         />
+      )}
+
+      {/* Lightbox / Foto-Großansicht Modal */}
+      {previewImageUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setPreviewImageUrl(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[92vh] bg-zinc-900 rounded-2xl overflow-hidden border border-zinc-800 shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-3 bg-zinc-900/90 border-b border-zinc-800 flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-emerald-400" />
+                <span>Foto-Detailansicht</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewImageUrl}
+                  download="notiz-foto.jpg"
+                  className="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 hover:text-white hover:bg-zinc-700 text-xs font-semibold flex items-center gap-1 transition"
+                  title="Foto herunterladen"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Herunterladen</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewImageUrl(null)}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+            <div className="p-2 sm:p-4 flex items-center justify-center overflow-auto max-h-[82vh]">
+              <img
+                src={previewImageUrl}
+                alt="Foto in voller Auflösung"
+                className="max-h-[78vh] w-auto max-w-full object-contain rounded-xl shadow-lg"
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

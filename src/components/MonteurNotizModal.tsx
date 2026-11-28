@@ -18,11 +18,14 @@ import {
   Flag,
   Palette,
   Send,
-  Building2,
   Ruler,
   ChevronDown,
   ChevronUp,
   Sparkles,
+  Camera,
+  Image as ImageIcon,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 
 interface MonteurNotizModalProps {
@@ -45,6 +48,46 @@ const FARBEN: { code: string; label: string; bgClass: string; borderClass: strin
   { code: "PURPLE", label: "Lila", bgClass: "bg-purple-100 dark:bg-purple-950/60", borderClass: "border-purple-400 dark:border-purple-700" },
 ];
 
+/**
+ * Komprimiert ein Foto im Browser mittels Canvas auf max. 1280px und gute JPEG-Qualität,
+ * sodass der Upload blitzschnell und datenbankfreundlich (~100-250 KB) ist.
+ */
+function compressImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let width = img.width;
+        let height = img.height;
+        const maxDim = 1280;
+
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx?.drawImage(img, 0, 0, width, height);
+        // Qualität 0.82 bietet gestochen scharfe Details bei geringem Speicherbedarf
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = () => reject(new Error("Bild konnte nicht geladen werden."));
+      img.src = e.target?.result as string;
+    };
+    reader.onerror = () => reject(new Error("Datei konnte nicht gelesen werden."));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function MonteurNotizModal({
   isOpen,
   notiz,
@@ -64,6 +107,8 @@ export function MonteurNotizModal({
   const [kommission, setKommission] = useState("");
   const [baustelle, setBaustelle] = useState("");
   const [materialName, setMaterialName] = useState("");
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [isCompressing, setIsCompressing] = useState(false);
   const [prioritaet, setPrioritaet] = useState<string>("NORMAL");
   const [farbcode, setFarbcode] = useState<string>("YELLOW");
   const [anOfficeGesendet, setAnOfficeGesendet] = useState<boolean>(false);
@@ -86,6 +131,7 @@ export function MonteurNotizModal({
       setKommission(notiz.kommission || "");
       setBaustelle(notiz.baustelle || "");
       setMaterialName(notiz.materialName || "");
+      setFotoUrl(notiz.fotoUrl || null);
       setPrioritaet(notiz.prioritaet || "NORMAL");
       setFarbcode(notiz.farbcode || "YELLOW");
       setAnOfficeGesendet(Boolean(notiz.anOfficeGesendet));
@@ -95,12 +141,37 @@ export function MonteurNotizModal({
       setKommission("");
       setBaustelle("");
       setMaterialName("");
+      setFotoUrl(null);
       setPrioritaet("NORMAL");
       setFarbcode("YELLOW");
       setAnOfficeGesendet(false);
     }
     setFormError(null);
   }, [notiz, isOpen, initialCalculationText, initialTitle]);
+
+  // Foto auswählen oder mit der Kamera aufnehmen
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      toast("Bitte eine Bilddatei auswählen.", "error");
+      return;
+    }
+
+    setIsCompressing(true);
+    try {
+      const compressedDataUrl = await compressImage(file);
+      setFotoUrl(compressedDataUrl);
+      toast("Foto erfolgreich hinzugefügt!");
+    } catch (err) {
+      console.error("Fehler beim Verarbeiten des Fotos:", err);
+      toast("Fehler beim Laden des Fotos.", "error");
+    } finally {
+      setIsCompressing(false);
+      e.target.value = "";
+    }
+  };
 
   // Helper-Berechnung
   const parsedHelperBreiteMm = useMemo(() => {
@@ -166,22 +237,23 @@ export function MonteurNotizModal({
     setFormError(null);
 
     const trimmedInhalt = inhalt.trim();
-    if (!trimmedInhalt) {
-      setFormError("Bitte geben Sie einen Notiztext ein.");
+    if (!trimmedInhalt && !fotoUrl) {
+      setFormError("Bitte geben Sie einen Notiztext oder ein Foto ein.");
       return;
     }
 
-    const trimmedTitel = titel.trim() || trimmedInhalt.slice(0, 40);
+    const trimmedTitel = titel.trim() || (trimmedInhalt ? trimmedInhalt.slice(0, 40) : "Foto-Notiz");
 
     startTransition(async () => {
       try {
         if (isEditing && notiz) {
           const res = await updateMonteurNotiz(notiz.id, {
             titel: trimmedTitel,
-            inhalt: trimmedInhalt,
+            inhalt: trimmedInhalt || "(Foto)",
             kommission: kommission.trim() || null,
             baustelle: baustelle.trim() || null,
             materialName: materialName.trim() || null,
+            fotoUrl,
             prioritaet,
             farbcode,
             anOfficeGesendet,
@@ -197,10 +269,11 @@ export function MonteurNotizModal({
         } else {
           const res = await createMonteurNotiz({
             titel: trimmedTitel,
-            inhalt: trimmedInhalt,
+            inhalt: trimmedInhalt || "(Foto)",
             kommission: kommission.trim() || null,
             baustelle: baustelle.trim() || null,
             materialName: materialName.trim() || null,
+            fotoUrl,
             monteurName: currentMonteurName,
             bereich,
             anOfficeGesendet,
@@ -309,7 +382,7 @@ export function MonteurNotizModal({
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="block text-xs font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
-                Notiz / Inhalt <span className="text-red-500">*</span>
+                Notiz / Inhalt
               </label>
               <button
                 type="button"
@@ -317,7 +390,7 @@ export function MonteurNotizModal({
                 className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 flex items-center gap-1 cursor-pointer bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800"
               >
                 <Ruler className="w-3.5 h-3.5" />
-                <span>{showRechnerHelper ? "Rechner schließen" : "📐 Maße aus Maß-Rechner einfügen"}</span>
+                <span>{showRechnerHelper ? "Rechner schließen" : "📐 Maße berechnen"}</span>
                 {showRechnerHelper ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
               </button>
             </div>
@@ -445,13 +518,92 @@ export function MonteurNotizModal({
             )}
 
             <textarea
-              rows={4}
-              required
+              rows={3}
               value={inhalt}
               onChange={(e) => setInhalt(e.target.value)}
               placeholder="Schreibe hier alles auf, was wichtig ist: Maße, Besonderheiten, Termine, noch zu erledigende Handgriffe..."
               className="w-full px-3.5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 resize-none leading-relaxed"
             />
+          </div>
+
+          {/* FOTO-BEREICH: Bild aufnehmen oder auswählen */}
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-800 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Foto anfügen</span>
+              </span>
+              {fotoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setFotoUrl(null)}
+                  className="text-xs font-semibold text-red-500 hover:text-red-700 flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Foto entfernen</span>
+                </button>
+              )}
+            </div>
+
+            {fotoUrl ? (
+              <div className="relative group rounded-xl overflow-hidden border border-zinc-300 dark:border-zinc-700 bg-zinc-900/90 flex items-center justify-center max-h-56">
+                <img
+                  src={fotoUrl}
+                  alt="Vorschau"
+                  className="max-h-56 w-auto max-w-full object-contain rounded-xl"
+                />
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                  <label className="px-3 py-1.5 rounded-lg bg-white/90 hover:bg-white text-zinc-900 text-xs font-bold cursor-pointer flex items-center gap-1.5 shadow-md">
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Anderes Foto wählen</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setFotoUrl(null)}
+                    className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5 shadow-md"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Löschen</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label className="border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-emerald-500 dark:hover:border-emerald-400 rounded-xl p-4 text-center flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors bg-white/60 dark:bg-zinc-800/40">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoUpload}
+                  disabled={isCompressing}
+                  className="hidden"
+                />
+                {isCompressing ? (
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-600">
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Foto wird optimiert...</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shadow-xs">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">
+                        Foto aufnehmen oder Bild auswählen
+                      </span>
+                      <span className="text-[11px] text-zinc-500 block">
+                        Kamera oder Mediathek öffnen (Baustellensituation, Typenschild, Maße)
+                      </span>
+                    </div>
+                  </>
+                )}
+              </label>
+            )}
           </div>
 
           {/* Optionale Zuordnungen: Kommission & Baustelle & Material */}
@@ -564,14 +716,14 @@ export function MonteurNotizModal({
             <button
               type="button"
               onClick={onClose}
-              disabled={isPending}
+              disabled={isPending || isCompressing}
               className="px-4 py-2.5 rounded-xl text-xs font-semibold text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
             >
               Abbrechen
             </button>
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isPending || isCompressing}
               className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-md shadow-indigo-500/20 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <Check className="w-4 h-4" />
