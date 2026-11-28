@@ -176,10 +176,14 @@ export function MonteurNotizenView({
     setIsDeleting(true);
 
     try {
-      const res = await deleteMonteurNotiz(deletingNotiz.id);
+      const res = await deleteMonteurNotiz(deletingNotiz.id, bereich);
       if (res.success) {
         setNotizen((prev) => prev.filter((n) => n.id !== deletingNotiz.id));
-        toast(`Notiz "${deletingNotiz.titel}" gelöscht.`);
+        toast(
+          bereich === "OFFICE"
+            ? `Notiz "${deletingNotiz.titel}" aus dem Office entfernt (beim Monteur erhalten).`
+            : `Notiz "${deletingNotiz.titel}" gelöscht.`
+        );
         setDeletingNotiz(null);
         if (onNotizenChanged) onNotizenChanged();
       } else {
@@ -561,7 +565,7 @@ export function MonteurNotizenView({
                       type="button"
                       onClick={() => setDeletingNotiz(n)}
                       className="p-1.5 rounded-lg text-zinc-400 hover:text-red-600 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
-                      title="Löschen"
+                      title={bereich === "OFFICE" ? "Aus Office entfernen (beim Monteur erhalten)" : "Löschen"}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -653,9 +657,19 @@ export function MonteurNotizenView({
       {deletingNotiz && (
         <ConfirmModal
           isOpen={Boolean(deletingNotiz)}
-          title="Notiz wirklich löschen?"
-          message={`Möchtest du die Notiz "${deletingNotiz.titel}" unwiderruflich löschen?`}
-          confirmText="Ja, Notiz löschen"
+          title={
+            bereich === "OFFICE"
+              ? "Notiz aus Office entfernen?"
+              : "Notiz wirklich löschen?"
+          }
+          message={
+            bereich === "OFFICE"
+              ? deletingNotiz.bereich === "MONTEUR" || deletingNotiz.anOfficeGesendet
+                ? `Möchtest du die vom Monteur übermittelte Notiz "${deletingNotiz.titel}" aus der Office-Übersicht entfernen? Die Notiz bleibt beim Monteur ${deletingNotiz.monteurName} weiterhin vollständig erhalten.`
+                : `Möchtest du die Notiz "${deletingNotiz.titel}" aus dem Office entfernen?`
+              : `Möchtest du die Notiz "${deletingNotiz.titel}" unwiderruflich löschen?`
+          }
+          confirmText={bereich === "OFFICE" ? "Aus Office entfernen" : "Ja, Notiz löschen"}
           cancelText="Abbrechen"
           isDestructive={true}
           isLoading={isDeleting}

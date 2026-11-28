@@ -14,6 +14,7 @@ export interface MonteurNotizItem {
   bereich: "MONTEUR" | "OFFICE" | string;
   anOfficeGesendet: boolean;
   gesendetAm: Date | null;
+  officeGeloescht: boolean;
   erledigt: boolean;
   prioritaet: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
   farbcode: "YELLOW" | "BLUE" | "GREEN" | "ROSE" | "PURPLE" | string;
@@ -58,6 +59,7 @@ function mapRowToNotiz(row: any): MonteurNotizItem {
     bereich: row.bereich || "MONTEUR",
     anOfficeGesendet: Boolean(row.anOfficeGesendet),
     gesendetAm: row.gesendetAm ? new Date(row.gesendetAm) : null,
+    officeGeloescht: Boolean(row.officeGeloescht),
     erledigt: Boolean(row.erledigt),
     prioritaet: row.prioritaet || "NORMAL",
     farbcode: row.farbcode || "YELLOW",
@@ -84,6 +86,7 @@ export async function ensureMonteurNotizTable(): Promise<void> {
       "bereich" TEXT NOT NULL DEFAULT 'MONTEUR',
       "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false,
       "gesendetAm" TIMESTAMP(3),
+      "officeGeloescht" BOOLEAN NOT NULL DEFAULT false,
       "erledigt" BOOLEAN NOT NULL DEFAULT false,
       "prioritaet" TEXT NOT NULL DEFAULT 'NORMAL',
       "farbcode" TEXT DEFAULT 'YELLOW',
@@ -100,6 +103,7 @@ export async function ensureMonteurNotizTable(): Promise<void> {
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "bereich" TEXT NOT NULL DEFAULT 'MONTEUR';
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "anOfficeGesendet" BOOLEAN NOT NULL DEFAULT false;
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "gesendetAm" TIMESTAMP(3);
+    ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "officeGeloescht" BOOLEAN NOT NULL DEFAULT false;
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "prioritaet" TEXT NOT NULL DEFAULT 'NORMAL';
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "farbcode" TEXT DEFAULT 'YELLOW';
     ALTER TABLE "MonteurNotiz" ADD COLUMN IF NOT EXISTS "erledigt" BOOLEAN NOT NULL DEFAULT false;
@@ -119,7 +123,8 @@ export async function ensureMonteurNotizTable(): Promise<void> {
 /**
  * Holt alle Notizen für den angegebenen Bereich:
  * - MONTEUR: Private Notizen des Monteurs (inkl. an Office gesendete)
- * - OFFICE: Office-eigene Notizen + alle Notizen, die von Monteuren an das Office übermittelt wurden
+ * - OFFICE: Office-eigene Notizen + alle Notizen, die von Monteuren an das Office übermittelt wurden,
+ *           solange sie vom Office noch nicht gelöscht wurden.
  */
 export async function getMonteurNotizen(
   bereich: "MONTEUR" | "OFFICE" | string = "MONTEUR"
@@ -135,7 +140,14 @@ export async function getMonteurNotizen(
         };
       } else if (bereich === "OFFICE") {
         whereClause = {
-          OR: [{ bereich: "OFFICE" }, { anOfficeGesendet: true }],
+          AND: [
+            {
+              OR: [{ bereich: "OFFICE" }, { anOfficeGesendet: true }],
+            },
+            {
+              officeGeloescht: false,
+            },
+          ],
         };
       }
 
@@ -161,7 +173,7 @@ export async function getMonteurNotizen(
     if (bereich === "MONTEUR") {
       query += ' WHERE "bereich" = \'MONTEUR\' OR "bereich" IS NULL';
     } else if (bereich === "OFFICE") {
-      query += ' WHERE "bereich" = \'OFFICE\' OR "anOfficeGesendet" = true';
+      query += ' WHERE ("bereich" = \'OFFICE\' OR "anOfficeGesendet" = true) AND ("officeGeloescht" = false OR "officeGeloescht" IS NULL)';
     }
 
     query += ' ORDER BY "erledigt" ASC, "createdAt" DESC';
@@ -213,6 +225,7 @@ export async function createMonteurNotiz(
             bereich,
             anOfficeGesendet,
             gesendetAm,
+            officeGeloescht: false,
             erledigt: false,
             prioritaet,
             farbcode,
@@ -228,8 +241,8 @@ export async function createMonteurNotiz(
       const pool = getDbPool();
       const res = await pool.query(
         `INSERT INTO "MonteurNotiz" 
-         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "bereich", "anOfficeGesendet", "gesendetAm", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, $10, $11, NOW(), NOW())
+         ("titel", "inhalt", "kommission", "baustelle", "materialName", "monteurName", "bereich", "anOfficeGesendet", "gesendetAm", "officeGeloescht", "erledigt", "prioritaet", "farbcode", "createdAt", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, false, $10, $11, NOW(), NOW())
          RETURNING *`,
         [trimmedTitel, trimmedInhalt, kommission, baustelle, materialName, monteurName, bereich, anOfficeGesendet, gesendetAm, prioritaet, farbcode]
       );
@@ -269,6 +282,7 @@ export async function sendNotizToOffice(
           data: {
             anOfficeGesendet: true,
             gesendetAm: now,
+            officeGeloescht: false,
           },
         });
       } catch (prismaUpdateErr) {
@@ -281,7 +295,7 @@ export async function sendNotizToOffice(
       const pool = getDbPool();
       const res = await pool.query(
         `UPDATE "MonteurNotiz"
-         SET "anOfficeGesendet" = true, "gesendetAm" = NOW(), "updatedAt" = NOW()
+         SET "anOfficeGesendet" = true, "gesendetAm" = NOW(), "officeGeloescht" = false, "updatedAt" = NOW()
          WHERE "id" = $1
          RETURNING *`,
         [id]
@@ -346,10 +360,16 @@ export async function updateMonteurNotiz(
 
     let anOfficeGesendet = existing.anOfficeGesendet;
     let gesendetAm = existing.gesendetAm;
+    let officeGeloescht = existing.officeGeloescht;
+
     if (input.anOfficeGesendet !== undefined) {
       anOfficeGesendet = Boolean(input.anOfficeGesendet);
-      if (anOfficeGesendet && !existing.anOfficeGesendet) {
-        gesendetAm = new Date();
+      if (anOfficeGesendet) {
+        if (!existing.anOfficeGesendet) {
+          gesendetAm = new Date();
+        }
+        // Sobald Notiz erneut gesendet/geändert wird, wieder im Office anzeigen
+        officeGeloescht = false;
       }
     }
 
@@ -369,6 +389,7 @@ export async function updateMonteurNotiz(
             farbcode,
             anOfficeGesendet,
             gesendetAm,
+            officeGeloescht,
             erledigt,
           },
         });
@@ -383,10 +404,10 @@ export async function updateMonteurNotiz(
       const res = await pool.query(
         `UPDATE "MonteurNotiz"
          SET "titel" = $1, "inhalt" = $2, "kommission" = $3, "baustelle" = $4, "materialName" = $5,
-             "prioritaet" = $6, "farbcode" = $7, "anOfficeGesendet" = $8, "gesendetAm" = $9, "erledigt" = $10, "updatedAt" = NOW()
-         WHERE "id" = $11
+             "prioritaet" = $6, "farbcode" = $7, "anOfficeGesendet" = $8, "gesendetAm" = $9, "officeGeloescht" = $10, "erledigt" = $11, "updatedAt" = NOW()
+         WHERE "id" = $12
          RETURNING *`,
-        [titel, inhalt, kommission, baustelle, materialName, prioritaet, farbcode, anOfficeGesendet, gesendetAm, erledigt, id]
+        [titel, inhalt, kommission, baustelle, materialName, prioritaet, farbcode, anOfficeGesendet, gesendetAm, officeGeloescht, erledigt, id]
       );
       updated = mapRowToNotiz(res.rows[0]);
     }
@@ -459,27 +480,56 @@ export async function toggleMonteurNotizErledigt(
 }
 
 /**
- * Notiz löschen (KEIN Audit-Log)
+ * Notiz löschen / ausblenden:
+ * - Wenn das Office die Notiz löscht: verschwindet sie NUR im Office (officeGeloescht = true),
+ *   bleibt aber beim Monteur vollständig erhalten.
+ * - Wenn der Monteur seine Notiz löscht: wird sie komplett gelöscht.
  */
 export async function deleteMonteurNotiz(
-  id: number
+  id: number,
+  bereich: "MONTEUR" | "OFFICE" | string = "MONTEUR"
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await ensureMonteurNotizTable();
 
-    let handled = false;
-    if ((db as any)?.monteurNotiz?.delete) {
-      try {
-        await (db as any).monteurNotiz.delete({ where: { id } });
-        handled = true;
-      } catch {
-        handled = false;
+    if (bereich === "OFFICE") {
+      // Nur im Office ausblenden / entfernen -> Monteur behält seine Notiz!
+      let handled = false;
+      if ((db as any)?.monteurNotiz?.update) {
+        try {
+          await (db as any).monteurNotiz.update({
+            where: { id },
+            data: { officeGeloescht: true },
+          });
+          handled = true;
+        } catch {
+          handled = false;
+        }
       }
-    }
 
-    if (!handled) {
-      const pool = getDbPool();
-      await pool.query('DELETE FROM "MonteurNotiz" WHERE "id" = $1', [id]);
+      if (!handled) {
+        const pool = getDbPool();
+        await pool.query(
+          'UPDATE "MonteurNotiz" SET "officeGeloescht" = true, "updatedAt" = NOW() WHERE "id" = $1',
+          [id]
+        );
+      }
+    } else {
+      // Monteur löscht seine Notiz vollständig
+      let handled = false;
+      if ((db as any)?.monteurNotiz?.delete) {
+        try {
+          await (db as any).monteurNotiz.delete({ where: { id } });
+          handled = true;
+        } catch {
+          handled = false;
+        }
+      }
+
+      if (!handled) {
+        const pool = getDbPool();
+        await pool.query('DELETE FROM "MonteurNotiz" WHERE "id" = $1', [id]);
+      }
     }
 
     // HINWEIS: Keine ActivityLog-Einträge für Notizen (private Notizen)!
