@@ -170,32 +170,39 @@ export async function logoutUser(): Promise<{ success: boolean }> {
   }
 }
 
-// Prüft, ob der aktuelle Request über Localhost erfolgt (127.0.0.1 oder localhost)
+// Prüft, ob der aktuelle Request direkt über Localhost erfolgt (127.0.0.1 oder localhost)
+// Wichtig: Bei öffentlichem Betrieb (z.B. Tailscale Funnel / Reverse Proxy) darf kein Auth-Bypass greifen.
 export async function isLocalhost(): Promise<boolean> {
+  if (process.env.DISABLE_LOCALHOST_BYPASS === "true") {
+    return false;
+  }
+
   try {
     const headersList = await headers();
-    const host = (headersList.get("host") || "").toLowerCase();
-    const forwardedHost = (headersList.get("x-forwarded-host") || "").toLowerCase();
-    const forwardedFor = (headersList.get("x-forwarded-for") || "").toLowerCase();
-    const realIp = (headersList.get("x-real-ip") || "").toLowerCase();
 
-    const targetHost = forwardedHost || host;
-
-    // Prüfe Host-Namen & typische Localhost-Header
+    // Wenn der Request über Tailscale Funnel, Cloudflare oder einen Reverse Proxy kommt,
+    // ist es KEIN direkter Localhost-Aufruf (verhindert auch Header-Spoofing über X-Forwarded-For).
     if (
-      targetHost.startsWith("localhost") ||
-      targetHost.startsWith("127.0.0.1") ||
-      targetHost.startsWith("[::1]") ||
-      targetHost.startsWith("::1")
+      headersList.get("tailscale-funnel-request") ||
+      headersList.get("cf-connecting-ip") ||
+      headersList.get("x-forwarded-host") ||
+      headersList.get("x-forwarded-proto") ||
+      headersList.get("x-forwarded-for") ||
+      headersList.get("x-real-ip")
     ) {
-      return true;
+      return false;
     }
 
+    const host = (headersList.get("host") || "").toLowerCase().trim();
+
     if (
-      forwardedFor.startsWith("127.0.0.1") ||
-      forwardedFor.startsWith("::1") ||
-      realIp.startsWith("127.0.0.1") ||
-      realIp.startsWith("::1")
+      host === "localhost" ||
+      host.startsWith("localhost:") ||
+      host === "127.0.0.1" ||
+      host.startsWith("127.0.0.1:") ||
+      host === "[::1]" ||
+      host.startsWith("[::1]:") ||
+      host === "::1"
     ) {
       return true;
     }

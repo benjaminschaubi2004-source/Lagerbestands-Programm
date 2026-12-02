@@ -19,24 +19,41 @@ try {
   // Fallback
 }
 
-const allowedOriginsList = [
-  ...localIps,
-  ...localIps.map((ip) => `${ip}:3000`),
-  "192.168.178.97",
-  "192.168.178.97:3000",
-  "192.168.178.*",
-  "192.168.178.*:3000",
-  "192.168.0.*",
-  "192.168.0.*:3000",
-  "192.168.*.*",
-  "192.168.*.*:3000",
-  "localhost",
-  "localhost:3000",
-  "127.0.0.1",
-  "127.0.0.1:3000",
-  "*.local",
-  "*.local:3000",
-];
+// Optionale zusätzliche Domains/Hosts aus .env (kommagetrennt, z.B. "pi5.tail12345.ts.net,lager.meinefirma.de")
+const envAllowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map((entry) =>
+    entry
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/\/.*$/, "")
+  )
+  .filter(Boolean);
+
+const allowedOriginsList = Array.from(
+  new Set([
+    ...localIps,
+    ...localIps.map((ip) => `${ip}:3000`),
+    ...envAllowedOrigins,
+    "*.ts.net",
+    "100.*.*.*",
+    "100.*.*.*:3000",
+    "192.168.178.97",
+    "192.168.178.97:3000",
+    "192.168.178.*",
+    "192.168.178.*:3000",
+    "192.168.0.*",
+    "192.168.0.*:3000",
+    "192.168.*.*",
+    "192.168.*.*:3000",
+    "localhost",
+    "localhost:3000",
+    "127.0.0.1",
+    "127.0.0.1:3000",
+    "*.local",
+    "*.local:3000",
+  ])
+);
 
 const nextConfig: NextConfig = {
   // Erlaubt Cross-Origin / LAN-Verbindungen im Entwicklungsmodus (behebt HMR WebSocket-Fehler bei IP-Zugriff)
