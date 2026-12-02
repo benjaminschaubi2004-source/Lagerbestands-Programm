@@ -103,10 +103,17 @@ export async function loginUser(
     };
 
     const token = createSessionToken(sessionUser);
+    const headersList = await headers();
+    const forwardedProto = headersList.get("x-forwarded-proto") || "";
+    const originHeader = headersList.get("origin") || "";
+    const isHttps =
+      forwardedProto.split(",")[0].trim().toLowerCase() === "https" ||
+      originHeader.toLowerCase().startsWith("https://");
+
     const cookieStore = await cookies();
     cookieStore.set(COOKIE_NAME, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: isHttps,
       sameSite: "lax",
       path: "/",
       maxAge: 60 * 60 * 24 * 7, // 7 Tage

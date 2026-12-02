@@ -20,6 +20,7 @@ export function getDbPool(): Pool {
 
   const pool = new Pool({
     connectionString,
+    max: 10,
     ssl:
       connectionString.includes("supabase.co") ||
       connectionString.includes("pooler.supabase.com")
@@ -27,9 +28,7 @@ export function getDbPool(): Pool {
         : undefined,
   });
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.pgPool = pool;
-  }
+  globalForPrisma.pgPool = pool;
 
   return pool;
 }
@@ -52,10 +51,8 @@ export function getPrismaClient(): PrismaClient {
   const adapter = new PrismaPg(pool);
   const client = new PrismaClient({ adapter });
 
-  if (process.env.NODE_ENV !== "production") {
-    globalForPrisma.prisma = client;
-    (globalForPrisma as any)._schemaVersion = DB_SCHEMA_VERSION;
-  }
+  globalForPrisma.prisma = client;
+  (globalForPrisma as any)._schemaVersion = DB_SCHEMA_VERSION;
 
   return client;
 }
