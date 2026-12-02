@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { loginUser } from "@/actions/auth";
 import type { SessionUser } from "@/actions/auth";
-import { LogIn, KeyRound, AtSign, Eye, EyeOff, AlertTriangle, ShieldCheck, Wrench, Building2, X } from "lucide-react";
+import { LogIn, KeyRound, AtSign, Eye, EyeOff, AlertTriangle, X } from "lucide-react";
 import { useToast } from "./Toast";
 import { useRouter } from "next/navigation";
 
@@ -65,12 +65,6 @@ export function LoginModal({
     } else {
       setErrorMessage(res.error || "Ungültige Anmeldedaten.");
     }
-  };
-
-  const handleQuickFill = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
-    setErrorMessage(null);
   };
 
   return (
@@ -165,39 +159,6 @@ export function LoginModal({
             <LogIn className="w-4 h-4" />
             <span>{isSubmitting ? "Wird angemeldet..." : "Jetzt anmelden"}</span>
           </button>
-
-          {/* Schnellauswahl / Standardkonten für einfaches Testen */}
-          <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800">
-            <span className="text-[11px] font-semibold text-zinc-400 block mb-2 text-center">
-              Schnellauswahl für Testkonten:
-            </span>
-            <div className="grid grid-cols-3 gap-1.5 text-center">
-              <button
-                type="button"
-                onClick={() => handleQuickFill("dulli2", "techniker123")}
-                className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                <Wrench className="w-3 h-3 text-indigo-600 inline mr-1" />
-                Monteur
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("office", "office123")}
-                className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                <Building2 className="w-3 h-3 text-blue-600 inline mr-1" />
-                Office
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFill("admin", "admin123")}
-                className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-[11px] font-semibold text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                <ShieldCheck className="w-3 h-3 text-violet-600 inline mr-1" />
-                Admin
-              </button>
-            </div>
-          </div>
         </form>
       </div>
     </div>

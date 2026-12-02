@@ -170,47 +170,9 @@ export async function logoutUser(): Promise<{ success: boolean }> {
   }
 }
 
-// Prüft, ob der aktuelle Request direkt über Localhost erfolgt (127.0.0.1 oder localhost)
-// Wichtig: Bei öffentlichem Betrieb (z.B. Tailscale Funnel / Reverse Proxy) darf kein Auth-Bypass greifen.
+// Localhost-Bypass ist dauerhaft deaktiviert – Anmeldung ist überall verpflichtend
 export async function isLocalhost(): Promise<boolean> {
-  if (process.env.DISABLE_LOCALHOST_BYPASS === "true") {
-    return false;
-  }
-
-  try {
-    const headersList = await headers();
-
-    // Wenn der Request über Tailscale Funnel, Cloudflare oder einen Reverse Proxy kommt,
-    // ist es KEIN direkter Localhost-Aufruf (verhindert auch Header-Spoofing über X-Forwarded-For).
-    if (
-      headersList.get("tailscale-funnel-request") ||
-      headersList.get("cf-connecting-ip") ||
-      headersList.get("x-forwarded-host") ||
-      headersList.get("x-forwarded-proto") ||
-      headersList.get("x-forwarded-for") ||
-      headersList.get("x-real-ip")
-    ) {
-      return false;
-    }
-
-    const host = (headersList.get("host") || "").toLowerCase().trim();
-
-    if (
-      host === "localhost" ||
-      host.startsWith("localhost:") ||
-      host === "127.0.0.1" ||
-      host.startsWith("127.0.0.1:") ||
-      host === "[::1]" ||
-      host.startsWith("[::1]:") ||
-      host === "::1"
-    ) {
-      return true;
-    }
-
-    return false;
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 // Prüft Berechtigung für eine Route
@@ -220,21 +182,14 @@ export async function checkRouteAccess(allowedRoles: UserRole[]): Promise<{
   isLocal: boolean;
   reason?: "not_logged_in" | "wrong_role";
 }> {
-  const [user, isLocal] = await Promise.all([getCurrentUser(), isLocalhost()]);
+  const user = await getCurrentUser();
 
-  // 1. Wenn auf localhost und NICHT angemeldet:
-  // Anforderung: "ausser localhost ohne anmeldung" -> Auf localhost ist Zugriff ohne vorherigen Login gestattet
-  if (isLocal && !user) {
-    return { allowed: true, user: null, isLocal: true };
-  }
-
-  // 2. Wenn nicht angemeldet (und nicht auf localhost):
+  // Anmeldung ist überall verpflichtend (kein Localhost-Zugriff ohne Login)
   if (!user) {
     return { allowed: false, user: null, isLocal: false, reason: "not_logged_in" };
   }
 
-  // 3. Wenn angemeldet:
-  // Admin darf grundsätzlich in alle Bereiche (Admin, Monteur, Office)
+  // Wenn angemeldet: Admin darf grundsätzlich in alle Bereiche (Admin, Monteur, Office)
   const isTechnikerOrMonteur = user.role === "TECHNIKER" || (user.role as string) === "MONTEUR";
   const allowsMonteur = allowedRoles.includes("TECHNIKER") || (allowedRoles as string[]).includes("MONTEUR");
 
@@ -243,11 +198,11 @@ export async function checkRouteAccess(allowedRoles: UserRole[]): Promise<{
     allowedRoles.includes(user.role) ||
     (isTechnikerOrMonteur && allowsMonteur)
   ) {
-    return { allowed: true, user, isLocal };
+    return { allowed: true, user, isLocal: false };
   }
 
   // Angemeldet, aber die Rolle reicht für diese Route nicht aus
-  return { allowed: false, user, isLocal, reason: "wrong_role" };
+  return { allowed: false, user, isLocal: false, reason: "wrong_role" };
 }
 
 // Schützt Server-Komponenten vor unbefugtem Aufruf

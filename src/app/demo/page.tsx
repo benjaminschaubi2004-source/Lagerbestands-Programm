@@ -2,6 +2,7 @@ import { getMaterialien } from "@/actions/materialien";
 import { getGroessen } from "@/actions/groessen";
 import { getAutos } from "@/actions/autos";
 import { DemoClientPage } from "@/components/DemoClientPage";
+import { protectRoute } from "@/lib/auth";
 import {
   DEMO_FALLBACK_MATERIALIEN,
   DEMO_FALLBACK_GROESSEN,
@@ -16,6 +17,8 @@ export const metadata = {
 };
 
 export default async function DemoPage() {
+  await protectRoute(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"], "/demo");
+
   let materialien = DEMO_FALLBACK_MATERIALIEN;
   let groessen = DEMO_FALLBACK_GROESSEN;
   let autos = DEMO_FALLBACK_AUTOS;

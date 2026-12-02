@@ -17,8 +17,6 @@ import {
   Boxes,
   ArrowRight,
   LogOut,
-  Laptop,
-  CheckCircle2,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { useRouter } from "next/navigation";
@@ -26,7 +24,6 @@ import Link from "next/link";
 
 interface HomeLockScreenProps {
   currentUser: SessionUser | null;
-  isLocalhost: boolean;
   redirectTarget?: string;
   authRequired?: boolean;
   accessDenied?: boolean;
@@ -37,7 +34,6 @@ interface HomeLockScreenProps {
 
 export function HomeLockScreen({
   currentUser,
-  isLocalhost,
   redirectTarget,
   authRequired,
   accessDenied,
@@ -54,13 +50,6 @@ export function HomeLockScreen({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // Schnellauswahl der Test-Accounts
-  const handleQuickFill = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
-    setErrorMessage(null);
-  };
 
   // Login-Handler mit automatischer Weiterleitung in die jeweilige User-Kategorie
   const handleSubmit = async (e: React.FormEvent) => {
@@ -133,19 +122,12 @@ export function HomeLockScreen({
             </div>
           </div>
 
-          {/* Status & Localhost Indicator */}
+          {/* Status Indicator */}
           <div className="flex items-center gap-3 text-xs">
-            {isLocalhost ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700">
-                <Laptop className="w-3.5 h-3.5 text-indigo-500" />
-                <span className="hidden sm:inline">Modus:</span> Localhost
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                <Lock className="w-3.5 h-3.5 text-amber-600" />
-                LAN-Zugriff (Geschützt)
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+              <Lock className="w-3.5 h-3.5 text-amber-600" />
+              Geschützter Zugang
+            </span>
 
             {currentUser && (
               <button
@@ -435,130 +417,41 @@ export function HomeLockScreen({
                   )}
                 </button>
               </form>
-
-              {/* Schnellauswahl der Standard-Konten */}
-              <div className="pt-4 border-t border-zinc-100 dark:border-zinc-800">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 block mb-2 text-center">
-                  Schnell-Login für Test-Accounts:
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleQuickFill("dulli2", "techniker123")}
-                    className="p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/50 dark:bg-indigo-950/30 hover:bg-indigo-100 dark:hover:bg-indigo-950/60 text-left transition-colors cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs text-indigo-700 dark:text-indigo-300">
-                      <Wrench className="w-3.5 h-3.5" />
-                      <span>Monteur</span>
-                    </div>
-                    <span className="text-[10px] text-zinc-400 font-mono mt-0.5 block">
-                      dulli2 / techniker123
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleQuickFill("office", "office123")}
-                    className="p-2.5 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-950/60 text-left transition-colors cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs text-blue-700 dark:text-blue-300">
-                      <Building2 className="w-3.5 h-3.5" />
-                      <span>Office</span>
-                    </div>
-                    <span className="text-[10px] text-zinc-400 font-mono mt-0.5 block">
-                      office / office123
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleQuickFill("admin", "admin123")}
-                    className="p-2.5 rounded-xl border border-violet-200 dark:border-violet-900/60 bg-violet-50/50 dark:bg-violet-950/30 hover:bg-violet-100 dark:hover:bg-violet-950/60 text-left transition-colors cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-2 font-bold text-xs text-violet-700 dark:text-violet-300">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Admin</span>
-                    </div>
-                    <span className="text-[10px] text-zinc-400 font-mono mt-0.5 block">
-                      admin / admin123
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              {/* LOCALHOST DEVELOPER BYPASS (Wird NUR auf localhost angezeigt, niemals im LAN) */}
-              {isLocalhost && (
-                <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
-                      <Laptop className="w-3.5 h-3.5 text-indigo-500" />
-                      Entwickler-Schnellzugriff (Nur auf Localhost aktiv):
-                    </span>
-                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">
-                      Bypass aktiv
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-zinc-500">
-                    Da du dich auf <code>localhost</code> befindest, kannst du die Bereiche auch direkt ohne Login aufrufen:
-                  </p>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <Link
-                      href="/techniker"
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 hover:border-indigo-500 text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5"
-                    >
-                      <Wrench className="w-3 h-3 text-indigo-500" />
-                      <span>/monteur</span>
-                    </Link>
-                    <Link
-                      href="/office"
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 hover:border-blue-500 text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5"
-                    >
-                      <Building2 className="w-3 h-3 text-blue-500" />
-                      <span>/office</span>
-                    </Link>
-                    <Link
-                      href="/admin"
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-700 border border-zinc-200 dark:border-zinc-600 hover:border-violet-500 text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5"
-                    >
-                      <ShieldCheck className="w-3 h-3 text-violet-500" />
-                      <span>/admin</span>
-                    </Link>
-                  </div>
-                </div>
-              )}
             </div>
           </div>
         )}
 
-        {/* Quick Info bar */}
-        <div className="mt-8 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-around gap-4 text-center">
-          <div>
-            <span className="text-xs text-zinc-400 font-medium block">Materialstämme</span>
-            <span className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
-              {materialienCount}
-            </span>
+        {/* Quick Info bar (nur für angemeldete Benutzer sichtbar) */}
+        {currentUser && (
+          <div className="mt-8 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-around gap-4 text-center">
+            <div>
+              <span className="text-xs text-zinc-400 font-medium block">Materialstämme</span>
+              <span className="text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                {materialienCount}
+              </span>
+            </div>
+            <div className="h-8 w-px bg-zinc-200 dark:border-zinc-800 hidden sm:block" />
+            <div>
+              <span className="text-xs text-zinc-400 font-medium block">Gesamtvarianten</span>
+              <span className="text-lg font-bold text-indigo-600 dark:text-indigo-400">
+                {totalVarianten}
+              </span>
+            </div>
+            <div className="h-8 w-px bg-zinc-200 dark:border-zinc-800 hidden sm:block" />
+            <div>
+              <span className="text-xs text-zinc-400 font-medium block">Lagerstatus</span>
+              <span
+                className={`text-lg font-bold ${
+                  criticalCount > 0
+                    ? "text-red-600 dark:text-red-400"
+                    : "text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {criticalCount > 0 ? `${criticalCount} unter Minimum` : "Optimal"}
+              </span>
+            </div>
           </div>
-          <div className="h-8 w-px bg-zinc-200 dark:border-zinc-800 hidden sm:block" />
-          <div>
-            <span className="text-xs text-zinc-400 font-medium block">Gesamtvarianten</span>
-            <span className="text-lg font-bold text-indigo-600 dark:text-indigo-400">
-              {totalVarianten}
-            </span>
-          </div>
-          <div className="h-8 w-px bg-zinc-200 dark:border-zinc-800 hidden sm:block" />
-          <div>
-            <span className="text-xs text-zinc-400 font-medium block">Lagerstatus</span>
-            <span
-              className={`text-lg font-bold ${
-                criticalCount > 0
-                  ? "text-red-600 dark:text-red-400"
-                  : "text-emerald-600 dark:text-emerald-400"
-              }`}
-            >
-              {criticalCount > 0 ? `${criticalCount} unter Minimum` : "Optimal"}
-            </span>
-          </div>
-        </div>
+        )}
       </main>
 
       {/* Footer */}
