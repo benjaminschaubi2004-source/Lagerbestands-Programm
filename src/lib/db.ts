@@ -5,19 +5,9 @@ import { Pool } from "pg";
 const globalForPrisma = globalThis as unknown as {
   prisma?: PrismaClient;
   pgPool?: Pool;
-  wrappedPgPool?: Pool;
 };
 
-const WRITE_SQL_REGEX = /^\s*(INSERT|UPDATE|DELETE)\b/i;
-
-function triggerBackgroundBackupSync() {
-  void import("@/lib/backupSync")
-    .then((mod) => mod.scheduleBackupSync())
-    .catch(() => {});
-}
-
-// Roh-Pool ohne Sync-Hook (für interne Backup-Lesevorgänge & BackupConfig)
-export function getRawPrimaryPool(): Pool {
+export function getDbPool(): Pool {
   if (globalForPrisma.pgPool) {
     return globalForPrisma.pgPool;
   }
@@ -43,41 +33,6 @@ export function getRawPrimaryPool(): Pool {
   return pool;
 }
 
-export function getDbPool(): Pool {
-  if (globalForPrisma.wrappedPgPool) {
-    return globalForPrisma.wrappedPgPool;
-  }
-
-  const rawPool = getRawPrimaryPool();
-  const wrapped = new Proxy(rawPool, {
-    get(target, prop, receiver) {
-      if (prop === "query") {
-        return (...args: any[]) => {
-          const result = (target.query as any)(...args);
-          const sqlText =
-            typeof args[0] === "string"
-              ? args[0]
-              : typeof args[0]?.text === "string"
-              ? args[0].text
-              : "";
-          const isWrite =
-            WRITE_SQL_REGEX.test(sqlText) && !sqlText.includes('"BackupConfig"');
-
-          if (isWrite && result && typeof result.then === "function") {
-            result.then(() => triggerBackgroundBackupSync()).catch(() => {});
-          }
-          return result;
-        };
-      }
-      const value = Reflect.get(target, prop, receiver);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-
-  globalForPrisma.wrappedPgPool = wrapped;
-  return wrapped;
-}
-
 const DB_SCHEMA_VERSION = "2026-11-28-v13";
 
 export function getPrismaClient(): PrismaClient {
@@ -92,7 +47,7 @@ export function getPrismaClient(): PrismaClient {
     return globalForPrisma.prisma;
   }
 
-  const pool = getRawPrimaryPool();
+  const pool = getDbPool();
   const adapter = new PrismaPg(pool);
   const client = new PrismaClient({ adapter });
 
@@ -102,63 +57,10 @@ export function getPrismaClient(): PrismaClient {
   return client;
 }
 
-const PRISMA_WRITE_METHODS = new Set([
-  "create",
-  "createMany",
-  "createManyAndReturn",
-  "update",
-  "updateMany",
-  "updateManyAndReturn",
-  "upsert",
-  "delete",
-  "deleteMany",
-]);
-
-function wrapPrismaDelegate(delegate: any) {
-  if (!delegate || (typeof delegate !== "object" && typeof delegate !== "function")) {
-    return delegate;
-  }
-  return new Proxy(delegate, {
-    get(target, prop) {
-      const value = target[prop];
-      if (typeof value === "function" && typeof prop === "string" && PRISMA_WRITE_METHODS.has(prop)) {
-        return (...args: any[]) => {
-          const res = value.apply(target, args);
-          if (res && typeof res.then === "function") {
-            res.then(() => triggerBackgroundBackupSync()).catch(() => {});
-          }
-          return res;
-        };
-      }
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-}
-
-// Proxy stellt sicher, dass db immer eine aktuelle Instanz verwendet und Schreibvorgänge live gespiegelt werden
+// Proxy stellt sicher, dass db immer eine aktuelle Instanz verwendet
 export const db: PrismaClient = new Proxy({} as PrismaClient, {
   get(_target, prop) {
     const client = getPrismaClient();
-    const value = (client as any)[prop];
-
-    if (
-      typeof prop === "string" &&
-      (prop === "$executeRaw" || prop === "$executeRawUnsafe" || prop === "$transaction") &&
-      typeof value === "function"
-    ) {
-      return (...args: any[]) => {
-        const res = value.apply(client, args);
-        if (res && typeof res.then === "function") {
-          res.then(() => triggerBackgroundBackupSync()).catch(() => {});
-        }
-        return res;
-      };
-    }
-
-    if (typeof prop === "string" && !prop.startsWith("$") && value && typeof value === "object") {
-      return wrapPrismaDelegate(value);
-    }
-
-    return typeof value === "function" ? value.bind(client) : value;
+    return (client as any)[prop];
   },
 });

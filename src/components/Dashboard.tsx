@@ -22,8 +22,6 @@ import { WebLinksView } from "./WebLinksView";
 import { OfficeView } from "./OfficeView";
 import { UserHeaderBadge } from "./UserHeaderBadge";
 import { AndroidAppView } from "./AndroidAppView";
-import { AdminBackupOverlay } from "./AdminBackupOverlay";
-import { getBackupStatus, BackupStatusInfo } from "@/actions/backup";
 import { ToastProvider } from "./Toast";
 import Link from "next/link";
 import {
@@ -44,8 +42,6 @@ import {
   MessageSquare,
   Globe,
   Building2,
-  Cloud,
-  CloudOff,
 } from "lucide-react";
 
 interface DashboardProps {
@@ -86,8 +82,6 @@ export function Dashboard({
   const [meldungen, setMeldungen] = useState<MeldungItem[]>(initialMeldungen || []);
   const [links, setLinks] = useState<WebLinkItem[]>(initialLinks || []);
   const [buchungen, setBuchungen] = useState<BuchungInfo[]>([]);
-  const [isBackupOverlayOpen, setIsBackupOverlayOpen] = useState(false);
-  const [backupStatus, setBackupStatus] = useState<BackupStatusInfo | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const reloadData = () => {
@@ -133,14 +127,7 @@ export function Dashboard({
     if (!initialLinks) {
       getWebLinks().then(setLinks).catch(() => {});
     }
-    if (isAdmin) {
-      getBackupStatus()
-        .then((res) => {
-          if (res.success && res.status) setBackupStatus(res.status);
-        })
-        .catch(() => {});
-    }
-  }, [initialStatistik, initialAutos, initialMeldungen, initialLinks, isAdmin]);
+  }, [initialStatistik, initialAutos, initialMeldungen, initialLinks]);
 
   const totalVarianten = materialien.reduce((acc, m) => acc + m.varianten.length, 0);
 
@@ -173,44 +160,6 @@ export function Dashboard({
 
               {/* Actions, User Badge & Role Switcher */}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                {/* Supabase Live-Backup Status & Overlay Button */}
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setIsBackupOverlayOpen(true)}
-                    className={`px-2 sm:px-2.5 py-1.5 rounded-lg sm:rounded-xl text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs ${
-                      backupStatus && !backupStatus.enabled
-                        ? "bg-red-50 dark:bg-red-950/70 hover:bg-red-100 text-red-700 dark:text-red-300 border-red-300 dark:border-red-800"
-                        : backupStatus?.configured
-                        ? "bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-                        : "bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
-                    }`}
-                    title="Supabase Live-Backup Einstellungen & Status öffnen"
-                  >
-                    {backupStatus && !backupStatus.enabled ? (
-                      <CloudOff className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
-                    ) : (
-                      <Cloud
-                        className={`w-3.5 h-3.5 ${
-                          backupStatus?.configured
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-zinc-500"
-                        }`}
-                      />
-                    )}
-                    <span className="hidden sm:inline">
-                      {backupStatus && !backupStatus.enabled
-                        ? "Backup AUS"
-                        : backupStatus?.configured
-                        ? "Live-Backup"
-                        : "Backup"}
-                    </span>
-                    {backupStatus?.configured && backupStatus.enabled && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    )}
-                  </button>
-                )}
-
                 <button
                   onClick={reloadData}
                   disabled={isPending}
@@ -494,15 +443,6 @@ export function Dashboard({
             />
           )}
         </main>
-
-        {/* Admin Live-Backup Overlay (2. Supabase-Projekt + Master-Schlüssel-Schutz) */}
-        {isAdmin && (
-          <AdminBackupOverlay
-            isOpen={isBackupOverlayOpen}
-            onClose={() => setIsBackupOverlayOpen(false)}
-            onStatusChanged={(freshStatus) => setBackupStatus(freshStatus)}
-          />
-        )}
       </div>
     </ToastProvider>
   );
