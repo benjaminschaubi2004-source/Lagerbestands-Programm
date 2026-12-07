@@ -2,86 +2,129 @@
 
 import React, { useEffect, useRef } from "react";
 
-interface SpherePoint {
-  // Basisposition auf der Einheitskugel (r = 1)
-  bx: number;
-  by: number;
-  bz: number;
-  // Individuelle organische Bewegungsparameter (damit die Punkte nicht starr wirken)
-  phaseA: number;
-  phaseB: number;
-  speedA: number;
-  speedB: number;
-  radialSpread: number;
-  lagFactor: number;
-  // Aktuelle weiche Bildschirm-Position für individuelles Nachschweben
-  curX: number;
-  curY: number;
-  initialized: boolean;
-  colorIndex: number;
+interface FieldParticle {
+  // Basisposition (0..1 normalisiert auf Viewport, damit Resize sauber bleibt)
+  nx: number;
+  ny: number;
+  // Aktuelle sanfte Drift-Offsets
+  phaseX: number;
+  phaseY: number;
+  speedX: number;
+  speedY: number;
+  ampX: number;
+  ampY: number;
+  // Individuelle Partikel-Variation
+  sizeScale: number;
+  angleJitter: number;
+  hueJitter: number;
 }
 
-// Feine Antigravity-Farbpalette (Indigo, Blau, Cyan, Violett)
-const LIGHT_COLORS: Array<[number, number, number]> = [
-  [79, 70, 229],   // Indigo 600
-  [37, 99, 235],   // Blue 600
-  [6, 182, 212],   // Cyan 500
-  [124, 58, 237],  // Violet 600
-  [59, 130, 246],  // Blue 500
-];
-
-const DARK_COLORS: Array<[number, number, number]> = [
-  [129, 140, 248], // Indigo 400
-  [96, 165, 250],  // Blue 400
-  [34, 211, 238],  // Cyan 400
-  [167, 139, 250], // Violet 400
-  [56, 189, 248],  // Sky 400
-];
-
-// Deterministischer Pseudo-Zufallswert (0..1) für organische, aber reproduzierbare Verteilung
 function hash01(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return x - Math.floor(x);
 }
 
 /**
- * Erzeugt eine große, luftige 3D-Kugel mit organisch verteilten, leicht
- * unabhängig schwebenden Punkten (kein starres Gitter).
+ * Erzeugt ein gleichmäßig-organisches Partikelfeld über den gesamten Bildschirm
+ * (Jittered Grid, damit keine unnatürlichen Klumpen oder Lücken entstehen).
  */
-function createOrganicSpherePoints(count: number): SpherePoint[] {
-  const points: SpherePoint[] = [];
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+function createParticleField(width: number, height: number): FieldParticle[] {
+  const isMobile = width < 640;
+  // Ziel-Abstand zwischen Partikeln (locker und luftig wie auf antigravity.google)
+  const spacing = isMobile ? 42 : 44;
+  const cols = Math.ceil(width / spacing) + 2;
+  const rows = Math.ceil(height / spacing) + 2;
 
-  for (let i = 0; i < count; i++) {
-    // Fibonacci-Basis mit leichtem organischem Jitter, damit es nicht starr-geometrisch klebt
-    const baseY = 1 - ((i + 0.5) / count) * 2;
-    const jitterY = (hash01(i * 3.1) - 0.5) * 0.09;
-    const y = Math.max(-0.98, Math.min(0.98, baseY + jitterY));
-    const radiusAtY = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = goldenAngle * i + (hash01(i * 7.3) - 0.5) * 0.28;
+  const particles: FieldParticle[] = [];
+  let idx = 1;
 
-    // Leichte Schalentiefe (0.90 bis 1.12) → klar kugelförmig, aber luftig und räumlich
-    const radialSpread = 0.9 + hash01(i * 11.7) * 0.22;
+  for (let r = -1; r < rows; r++) {
+    for (let c = -1; c < cols; c++) {
+      idx++;
+      const jx = (hash01(idx * 3.17) - 0.5) * 0.88;
+      const jy = (hash01(idx * 5.41) - 0.5) * 0.88;
+      const nx = (c + 0.5 + jx) / cols;
+      const ny = (r + 0.5 + jy) / rows;
 
-    points.push({
-      bx: Math.cos(theta) * radiusAtY,
-      by: y,
-      bz: Math.sin(theta) * radiusAtY,
-      phaseA: hash01(i * 17.3) * Math.PI * 2,
-      phaseB: hash01(i * 23.9) * Math.PI * 2,
-      speedA: 0.55 + hash01(i * 5.7) * 0.65,
-      speedB: 0.4 + hash01(i * 13.1) * 0.55,
-      radialSpread,
-      // Jeder Punkt folgt der Maus mit leicht unterschiedlicher Trägheit (weicher Schwarm-Effekt)
-      lagFactor: 0.065 + hash01(i * 19.3) * 0.095,
-      curX: 0,
-      curY: 0,
-      initialized: false,
-      colorIndex: i % LIGHT_COLORS.length,
-    });
+      particles.push({
+        nx,
+        ny,
+        phaseX: hash01(idx * 7.13) * Math.PI * 2,
+        phaseY: hash01(idx * 11.29) * Math.PI * 2,
+        speedX: 0.25 + hash01(idx * 13.7) * 0.45,
+        speedY: 0.22 + hash01(idx * 17.9) * 0.42,
+        ampX: 6 + hash01(idx * 19.3) * 14,
+        ampY: 6 + hash01(idx * 23.1) * 14,
+        sizeScale: 0.72 + hash01(idx * 29.3) * 0.58,
+        angleJitter: (hash01(idx * 31.7) - 0.5) * 0.16,
+        hueJitter: (hash01(idx * 37.1) - 0.5) * 18,
+      });
+    }
   }
 
-  return points;
+  return particles;
+}
+
+/**
+ * Farbverlauf rund um den Antigravity-Orb je nach Winkel:
+ * - Oben-links / oben: Koralle, Rot-Orange, warmes Gold
+ * - Links-unten: Magenta / Violett
+ * - Rechts / unten: Google-Blau, Indigo, Königsblau
+ */
+function getOrbColor(angleRad: number, hueJitter: number, isDark: boolean): [number, number, number] {
+  // Winkel in 0..1 umrechnen (oben-links ~ -2.35 rad)
+  // Wir mappen gezielt: oben-links warm (Rot/Orange/Gelb), rechts/unten kühl (Blau/Indigo/Violett)
+  const cosA = Math.cos(angleRad + 0.65); // -1 links-oben, +1 rechts-unten
+  const sinA = Math.sin(angleRad + 0.65);
+
+  // 0 = warm oben-links, 1 = blau rechts-unten
+  const t = Math.max(0, Math.min(1, (cosA + 1) * 0.5 + hueJitter * 0.004));
+
+  // Farb-Stops exakt angelehnt an die Antigravity-Website
+  // Stop 0 (oben-links): Rot-Koralle (#e8453c) / Orange (#f2994a)
+  // Stop 0.35 (oben / links-mitte): Violett-Magenta (#a855f7) oder Gold (#eab308)
+  // Stop 0.7..1.0 (rechts / unten): Kräftiges Blau (#2563eb) & Indigo (#4338ca)
+  let r: number;
+  let g: number;
+  let b: number;
+
+  if (t < 0.32) {
+    // Warmes Rot-Koralle -> Orange-Gold (oben-links)
+    const k = t / 0.32;
+    const isTop = sinA < 0;
+    if (isTop) {
+      // Koralle -> warmes Orange/Gold
+      r = 232 + (240 - 232) * k;
+      g = 68 + (152 - 68) * k;
+      b = 62 + (46 - 62) * k;
+    } else {
+      // Koralle -> Rosa/Magenta-Violett
+      r = 228 + (158 - 228) * k;
+      g = 64 + (72 - 64) * k;
+      b = 88 + (214 - 88) * k;
+    }
+  } else if (t < 0.65) {
+    // Übergang zu Indigo / Violett-Blau
+    const k = (t - 0.32) / 0.33;
+    r = 148 + (66 - 148) * k;
+    g = 86 + (110 - 86) * k;
+    b = 224 + (244 - 224) * k;
+  } else {
+    // Tiefes Antigravity-Blau & Indigo (rechts & unten)
+    const k = (t - 0.65) / 0.35;
+    r = 66 + (45 - 66) * k;
+    g = 110 + (82 - 110) * k;
+    b = 244 + (228 - 244) * k;
+  }
+
+  if (isDark) {
+    // Im Dark Mode leicht heller für gute Sichtbarkeit
+    r = Math.min(255, r + 32);
+    g = Math.min(255, g + 34);
+    b = Math.min(255, b + 28);
+  }
+
+  return [Math.round(r), Math.round(g), Math.round(b)];
 }
 
 export function AmbientSphereBackground() {
@@ -101,10 +144,7 @@ export function AmbientSphereBackground() {
     let width = window.innerWidth;
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    // Luftigere Punktanzahl auf großer Kugel → mehr Abstand zwischen den einzelnen Punkten
-    const sphereCount = width < 640 ? 220 : 360;
-    const points = createOrganicSpherePoints(sphereCount);
+    let particles = createParticleField(width, height);
 
     const resize = () => {
       width = window.innerWidth;
@@ -115,41 +155,42 @@ export function AmbientSphereBackground() {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      particles = createParticleField(width, height);
     };
 
     resize();
 
-    // Mauszeiger ist der Mittelpunkt der Sphäre
-    const pointer = {
+    // Mauszeiger = Mittelpunkt des Orbs (weich nachgeführt)
+    const orb = {
       active: false,
       targetX: width * 0.5,
-      targetY: height * 0.38,
-      centerX: width * 0.5,
-      centerY: height * 0.38,
+      targetY: height * 0.44,
+      x: width * 0.5,
+      y: height * 0.44,
     };
 
     const handleMouseMove = (e: MouseEvent) => {
-      pointer.active = true;
-      pointer.targetX = e.clientX;
-      pointer.targetY = e.clientY;
+      orb.active = true;
+      orb.targetX = e.clientX;
+      orb.targetY = e.clientY;
     };
 
     const handleMouseLeave = () => {
-      pointer.active = false;
-      pointer.targetX = width * 0.5;
-      pointer.targetY = height * 0.38;
+      orb.active = false;
+      orb.targetX = width * 0.5;
+      orb.targetY = height * 0.44;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
       if (e.touches.length > 0) {
-        pointer.active = true;
-        pointer.targetX = e.touches[0].clientX;
-        pointer.targetY = e.touches[0].clientY;
+        orb.active = true;
+        orb.targetX = e.touches[0].clientX;
+        orb.targetY = e.touches[0].clientY;
       }
     };
 
     const handleTouchEnd = () => {
-      pointer.active = false;
+      orb.active = false;
     };
 
     window.addEventListener("resize", resize);
@@ -189,136 +230,84 @@ export function AmbientSphereBackground() {
 
       ctx.clearRect(0, 0, width, height);
 
-      // Wenn Maus im Fenster: Mauszeiger ist der Mittelpunkt der Sphäre
-      const idleX = width * 0.5 + Math.sin(time * 0.28) * Math.min(width * 0.08, 90);
-      const idleY = height * 0.38 + Math.cos(time * 0.22) * Math.min(height * 0.04, 40);
+      // Ruhiges Schweben wenn Maus nicht aktiv, sonst direkt am Mauszeiger zentriert
+      const idleX = width * 0.5 + Math.sin(time * 0.25) * Math.min(width * 0.12, 130);
+      const idleY = height * 0.44 + Math.cos(time * 0.2) * Math.min(height * 0.06, 55);
 
-      const desiredX = pointer.active ? pointer.targetX : idleX;
-      const desiredY = pointer.active ? pointer.targetY : idleY;
+      const desiredX = orb.active ? orb.targetX : idleX;
+      const desiredY = orb.active ? orb.targetY : idleY;
 
-      const followSpeed = pointer.active ? 0.14 : 0.035;
-      pointer.centerX += (desiredX - pointer.centerX) * followSpeed;
-      pointer.centerY += (desiredY - pointer.centerY) * followSpeed;
+      const lerp = orb.active ? 0.12 : 0.03;
+      orb.x += (desiredX - orb.x) * lerp;
+      orb.y += (desiredY - orb.y) * lerp;
 
-      // Langsames, sanftes Pulsieren (Atemzyklus ~7 Sekunden)
-      const pulseWave = Math.sin(time * 0.85);
-      const pulseRadiusScale = 1 + pulseWave * 0.06;
-      const pulseAlphaBoost = 0.9 + ((pulseWave + 1) * 0.5) * 0.24;
+      // Langsames, ruhiges Pulsieren des gesamten Orbs (~7,5 Sekunden Zyklus)
+      const pulse = 1 + Math.sin(time * 0.82) * 0.07;
 
-      // Deutlich größere Sphäre
-      const baseRadius = Math.min(width, height) * (width < 640 ? 0.44 : 0.42);
-      const radius = Math.max(190, Math.min(baseRadius, 410)) * pulseRadiusScale;
-      const perspective = radius * 3.2;
+      // Großer, eindrucksvoller Orb-Radius (wie auf antigravity.google)
+      const baseMaxRadius = Math.min(width, height) * (width < 640 ? 0.62 : 0.58);
+      const outerRadius = Math.max(240, Math.min(baseMaxRadius, 520)) * pulse;
+      const innerClearRadius = outerRadius * 0.22;
 
-      // Ruhige 3D-Kugelrotation
-      const rotY = time * 0.19;
-      const rotX = 0.26 + Math.sin(time * 0.14) * 0.18;
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
 
-      const cosY = Math.cos(rotY);
-      const sinY = Math.sin(rotY);
-      const cosX = Math.cos(rotX);
-      const sinX = Math.sin(rotX);
+        // Sanftes, unabhängiges Schweben jedes einzelnen Partikels
+        const px = p.nx * width + Math.sin(time * p.speedX + p.phaseX) * p.ampX;
+        const py = p.ny * height + Math.cos(time * p.speedY + p.phaseY) * p.ampY;
 
-      const palette = isDark ? DARK_COLORS : LIGHT_COLORS;
+        const dx = px - orb.x;
+        const dy = py - orb.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
 
-      // Dezenter weicher Lichtschein in der Mitte der Kugel
-      const glow = ctx.createRadialGradient(
-        pointer.centerX,
-        pointer.centerY,
-        radius * 0.06,
-        pointer.centerX,
-        pointer.centerY,
-        radius * 1.15
-      );
-      if (isDark) {
-        glow.addColorStop(0, "rgba(99, 102, 241, 0.075)");
-        glow.addColorStop(0.65, "rgba(56, 189, 248, 0.03)");
-        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
-      } else {
-        glow.addColorStop(0, "rgba(79, 70, 229, 0.05)");
-        glow.addColorStop(0.65, "rgba(6, 182, 212, 0.02)");
-        glow.addColorStop(1, "rgba(255, 255, 255, 0)");
-      }
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(pointer.centerX, pointer.centerY, radius * 1.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      const projected: Array<{
-        sx: number;
-        sy: number;
-        z: number;
-        size: number;
-        alpha: number;
-        r: number;
-        g: number;
-        b: number;
-      }> = [];
-
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i];
-
-        // Sanftes, unabhängiges Atmen & Driften jedes Punktes (nicht starr zusammengeschweißt)
-        const driftR =
-          p.radialSpread + Math.sin(time * p.speedA + p.phaseA) * 0.065;
-        const driftTangential = Math.cos(time * p.speedB + p.phaseB) * 0.045;
-
-        const px = (p.bx + -p.bz * driftTangential) * radius * driftR;
-        const py = (p.by + Math.sin(time * p.speedB + p.phaseA) * 0.04) * radius * driftR;
-        const pz = (p.bz + p.bx * driftTangential) * radius * driftR;
-
-        // Rotation um Y-Achse
-        const x1 = px * cosY - pz * sinY;
-        const z1 = px * sinY + pz * cosY;
-
-        // Rotation um X-Achse
-        const y2 = py * cosX - z1 * sinX;
-        const z2 = py * sinX + z1 * cosX;
-
-        const scale = perspective / (perspective - z2);
-        const targetSx = pointer.centerX + x1 * scale;
-        const targetSy = pointer.centerY + y2 * scale;
-
-        // Individuelles Nachschweben beim Bewegen der Maus → lebendiger Schwarm statt starrer Block
-        if (!p.initialized || prefersReducedMotion) {
-          p.curX = targetSx;
-          p.curY = targetSy;
-          p.initialized = true;
-        } else {
-          p.curX += (targetSx - p.curX) * p.lagFactor;
-          p.curY += (targetSy - p.curY) * p.lagFactor;
+        if (dist >= outerRadius) {
+          // Außerhalb des Orbs: nur winziger, extrem dezenter Hintergrund-Staubpunkt
+          ctx.fillStyle = isDark ? "rgba(148, 163, 184, 0.14)" : "rgba(100, 116, 139, 0.11)";
+          ctx.beginPath();
+          ctx.arc(px, py, 0.85 * p.sizeScale, 0, Math.PI * 2);
+          ctx.fill();
+          continue;
         }
 
-        // Plastische 3D-Kugel-Tiefenschattierung
-        const zNorm = Math.max(0, Math.min(1, (z2 + radius * 1.15) / (radius * 2.3)));
-        const easedDepth = Math.pow(zNorm, 1.3);
+        // Normalisierte Entfernung im Orb (0 = Maus-Zentrum, 1 = äußerer Rand)
+        const norm = dist / outerRadius;
 
-        // Feine, kleine Punkte (~0.7 px hinten bis ~1.7 px vorne)
-        const dotSize = (0.7 + easedDepth * 0.98) * Math.min(scale, 1.2);
-        const baseAlpha = isDark ? 0.1 + easedDepth * 0.52 : 0.08 + easedDepth * 0.44;
-        const alpha = Math.min(0.76, baseAlpha * pulseAlphaBoost);
+        // Weiches Kugel-/Ring-Intensitätsprofil:
+        // Ganz im Zentrum leicht luftiger (so wie um den Text/Cursor), in der breiten Sphäre am kräftigsten,
+        // zum äußeren Rand hin sanft ausblendend
+        const outerFade = Math.pow(1 - norm, 1.15);
+        const innerSoft =
+          dist < innerClearRadius
+            ? 0.28 + 0.72 * (dist / Math.max(innerClearRadius, 1))
+            : 1;
+        const intensity = Math.max(0, Math.min(1, outerFade * innerSoft));
 
-        const [r, g, b] = palette[p.colorIndex];
-        projected.push({
-          sx: p.curX,
-          sy: p.curY,
-          z: z2,
-          size: dotSize,
-          alpha,
-          r,
-          g,
-          b,
-        });
-      }
+        // Minimale sanfte radiale Ausdehnung (Kugel-Wölbung um den Mauszeiger)
+        const angle = Math.atan2(dy, dx);
+        const bulge = Math.sin(norm * Math.PI) * 18 * pulse;
+        const drawX = px + Math.cos(angle) * bulge;
+        const drawY = py + Math.sin(angle) * bulge;
 
-      projected.sort((a, b) => a.z - b.z);
+        // Farbe je nach Position im Orb (warm oben-links, blau/indigo rechts-unten)
+        const [r, g, b] = getOrbColor(angle, p.hueJitter, isDark);
 
-      for (let i = 0; i < projected.length; i++) {
-        const pt = projected[i];
-        ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${pt.alpha.toFixed(3)})`;
+        // Feine, kleine längliche Partikel-Striche radial nach außen ausgerichtet (wie im Screenshot!)
+        const length = (1.6 + intensity * 6.8) * p.sizeScale;
+        const thickness = (0.95 + intensity * 1.05) * p.sizeScale;
+        const alpha = (isDark ? 0.16 : 0.12) + intensity * (isDark ? 0.72 : 0.76);
+
+        ctx.save();
+        ctx.translate(drawX, drawY);
+        ctx.rotate(angle + p.angleJitter);
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+
+        // Abgerundete kleine Partikel-Kapsel / Strich
+        const halfL = length * 0.5;
+        const halfT = thickness * 0.5;
         ctx.beginPath();
-        ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
+        ctx.roundRect(-halfL, -halfT, length, thickness, halfT);
         ctx.fill();
+        ctx.restore();
       }
 
       if (!prefersReducedMotion) {
