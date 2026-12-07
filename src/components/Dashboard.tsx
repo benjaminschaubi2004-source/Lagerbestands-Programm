@@ -134,9 +134,9 @@ export function Dashboard({
 
   return (
     <ToastProvider>
-      <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-zinc-50/70 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col">
+      <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-transparent text-zinc-900 dark:text-zinc-100 flex flex-col">
         {/* Top Header */}
-        <header className="bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 sticky top-0 z-30">
+        <header className="bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 sticky top-0 z-30">
           <div className="max-w-7xl w-full mx-auto px-2.5 sm:px-6 lg:px-8">
             <div className="flex items-center justify-between gap-1.5 sm:gap-4 h-14 sm:h-16 w-full max-w-full">
               {/* Logo / Brand */}
