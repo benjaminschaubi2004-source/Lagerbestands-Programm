@@ -3,6 +3,7 @@
 import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
+import { requireAuth } from "@/lib/auth";
 
 export interface GroesseWithCount {
   id: number;
@@ -15,6 +16,9 @@ export interface GroesseWithCount {
 }
 
 export async function getGroessen(): Promise<GroesseWithCount[]> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     const list = await db.groesse.findMany({
       orderBy: { name: "asc" },
@@ -32,6 +36,9 @@ export async function getGroessen(): Promise<GroesseWithCount[]> {
 }
 
 export async function createGroesse(name: string): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const trimmed = name.trim();
   if (!trimmed) {
     return { success: false, error: "Der Name der Größe darf nicht leer sein." };
@@ -67,6 +74,9 @@ export async function updateGroesse(
   id: number,
   name: string
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const trimmed = name.trim();
   if (!trimmed) {
     return { success: false, error: "Der Name der Größe darf nicht leer sein." };
@@ -106,6 +116,9 @@ export async function updateGroesse(
 }
 
 export async function deleteGroesse(id: number): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const groesse = await db.groesse.findUnique({
       where: { id },

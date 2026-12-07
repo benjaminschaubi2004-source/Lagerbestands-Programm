@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { hashPassword, getCurrentUser } from "@/lib/auth";
+import { hashPassword, requireAuth } from "@/lib/auth";
 import { logActivity } from "@/actions/logs";
 import { revalidatePath } from "next/cache";
 
@@ -15,6 +15,9 @@ export interface UserInfo {
 }
 
 export async function getUsers(roleFilter?: string): Promise<UserInfo[]> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     const where: any = {};
     if (roleFilter && roleFilter !== "ALL") {
@@ -47,6 +50,11 @@ export async function createUser(data: {
   password: string;
   role: "TECHNIKER" | "MONTEUR" | "OFFICE" | "ADMIN";
 }): Promise<{ success: boolean; error?: string; user?: UserInfo }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   const username = data.username?.trim().toLowerCase();
   const name = data.name?.trim();
   const password = data.password?.trim();
@@ -116,6 +124,11 @@ export async function updateUser(
     role: "TECHNIKER" | "MONTEUR" | "OFFICE" | "ADMIN";
   }
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   const username = data.username?.trim().toLowerCase();
   const name = data.name?.trim();
   const password = data.password?.trim();
@@ -191,6 +204,11 @@ export async function updateUser(
 }
 
 export async function deleteUser(id: number): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const user = await db.user.findUnique({ where: { id } });
     if (!user) {

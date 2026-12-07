@@ -3,6 +3,7 @@
 import { db, getDbPool } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
+import { requireAuth } from "@/lib/auth";
 
 export interface WebLinkItem {
   id: number;
@@ -59,7 +60,7 @@ function mapRowToWebLink(row: any): WebLinkItem {
 /**
  * Stellt sicher, dass die Tabelle "WebLink" in PostgreSQL existiert
  */
-export async function ensureWebLinkTable(): Promise<void> {
+async function ensureWebLinkTable(): Promise<void> {
   const pool = getDbPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS "WebLink" (
@@ -121,6 +122,9 @@ const SAMPLE_LINKS: CreateWebLinkInput[] = [
  * Alle WebLinks abrufen
  */
 export async function getWebLinks(): Promise<WebLinkItem[]> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     await ensureWebLinkTable();
   } catch (err) {
@@ -168,6 +172,9 @@ export async function getWebLinks(): Promise<WebLinkItem[]> {
 export async function createWebLink(
   input: CreateWebLinkInput
 ): Promise<{ success: boolean; link?: WebLinkItem; error?: string }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const trimmedTitel = input.titel?.trim();
   if (!trimmedTitel) {
     return { success: false, error: "Bitte geben Sie einen Namen oder Titel für den Link ein." };
@@ -232,6 +239,9 @@ export async function updateWebLink(
   id: number,
   input: UpdateWebLinkInput
 ): Promise<{ success: boolean; link?: WebLinkItem; error?: string }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureWebLinkTable();
 
@@ -320,6 +330,9 @@ export async function updateWebLink(
 export async function deleteWebLink(
   id: number
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureWebLinkTable();
 
@@ -356,6 +369,9 @@ export async function deleteWebLink(
  * Standardlinks anlegen
  */
 export async function seedSampleLinks(): Promise<{ success: boolean; count: number }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, count: 0 };
+
   try {
     await ensureWebLinkTable();
     let count = 0;

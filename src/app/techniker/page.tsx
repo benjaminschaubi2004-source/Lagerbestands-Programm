@@ -17,7 +17,7 @@ export default async function TechnikerPage(props: {
 }) {
   const searchParams = props.searchParams ? await props.searchParams : {};
   const isLocked = searchParams.app === "1" || searchParams.app === "techniker" || searchParams.lock === "1";
-  const { currentUser } = await protectRoute(["TECHNIKER", "ADMIN"], "/techniker");
+  const { currentUser } = await protectRoute(["TECHNIKER", "MONTEUR", "ADMIN"], "/techniker");
 
   const [materialien, groessen, buchungen, autos, notizen] = await Promise.all([
     getMaterialien(),

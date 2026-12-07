@@ -3,6 +3,7 @@
 import { db, getDbPool } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
+import { requireAuth } from "@/lib/auth";
 
 export interface AutoItem {
   id: number;
@@ -76,6 +77,9 @@ function parseTuevDate(val: string | Date | null | undefined): Date | null {
  * Alle Fahrzeuge abrufen
  */
 export async function getAutos(): Promise<AutoItem[]> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     if ((db as any)?.auto?.findMany) {
       const list = await db.auto.findMany({
@@ -101,7 +105,7 @@ export async function getAutos(): Promise<AutoItem[]> {
 /**
  * Einzelnes Fahrzeug anhand der ID abrufen
  */
-export async function getAutoById(id: number): Promise<AutoItem | null> {
+async function getAutoById(id: number): Promise<AutoItem | null> {
   try {
     if ((db as any)?.auto?.findUnique) {
       const item = await db.auto.findUnique({
@@ -129,6 +133,9 @@ export async function createAuto(input: CreateAutoInput): Promise<{
   error?: string;
   auto?: AutoItem;
 }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const trimmedName = input.name?.trim();
   if (!trimmedName) {
     return { success: false, error: "Bitte geben Sie einen Namen bzw. eine Bezeichnung für das Auto an." };
@@ -208,6 +215,9 @@ export async function updateAuto(
   id: number,
   input: UpdateAutoInput
 ): Promise<{ success: boolean; error?: string; auto?: AutoItem }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const trimmedName = input.name?.trim();
   if (!trimmedName) {
     return { success: false, error: "Der Name des Autos darf nicht leer sein." };
@@ -302,6 +312,9 @@ export async function updateAuto(
  * Auto löschen
  */
 export async function deleteAuto(id: number): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     let carName = "Fahrzeug";
     let carPlate = "";
@@ -346,6 +359,9 @@ export async function deleteAuto(id: number): Promise<{ success: boolean; error?
  * Beispielfahrzeuge für den Schnellstart anlegen
  */
 export async function seedSampleAutos(): Promise<{ success: boolean; count: number; error?: string }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, count: 0, error: auth.error };
+
   try {
     const nextYear = new Date();
     nextYear.setFullYear(nextYear.getFullYear() + 1);
@@ -422,6 +438,9 @@ export interface ReportSchadenInput {
 export async function reportFahrzeugSchaden(
   input: ReportSchadenInput
 ): Promise<{ success: boolean; error?: string; auto?: AutoItem }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const autoId = Number(input.autoId);
   const schadenText = input.schaden?.trim();
 

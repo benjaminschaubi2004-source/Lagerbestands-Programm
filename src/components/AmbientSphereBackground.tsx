@@ -1,9 +1,35 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useSyncExternalStore } from "react";
 import { Sparkles } from "lucide-react";
 
 const STORAGE_KEY = "lagerliste_ambient_sphere_enabled";
+const STORAGE_EVENT = "lagerliste-ambient-sphere-change";
+
+function subscribeSphereSetting(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(STORAGE_EVENT, callback);
+  };
+}
+
+function getSphereClientSnapshot(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function getSphereServerSnapshot(): boolean {
+  return true;
+}
+
+function subscribeHydrated() {
+  return () => {};
+}
 
 interface FieldParticle {
   // Basisposition (0..1 normalisiert auf Viewport, damit Resize sauber bleibt)
@@ -132,28 +158,23 @@ function getOrbColor(angleRad: number, hueJitter: number, isDark: boolean): [num
 
 export function AmbientSphereBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [enabled, setEnabled] = useState<boolean>(true);
-  const [hydrated, setHydrated] = useState<boolean>(false);
-
-  // Gespeicherte Benutzereinstellung aus localStorage laden
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === "false") {
-        setEnabled(false);
-      }
-    } catch {}
-    setHydrated(true);
-  }, []);
+  const enabled = useSyncExternalStore(
+    subscribeSphereSetting,
+    getSphereClientSnapshot,
+    getSphereServerSnapshot
+  );
+  const hydrated = useSyncExternalStore(
+    subscribeHydrated,
+    () => true,
+    () => false
+  );
 
   const handleToggle = () => {
-    setEnabled((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(STORAGE_KEY, String(next));
-      } catch {}
-      return next;
-    });
+    const next = !enabled;
+    try {
+      window.localStorage.setItem(STORAGE_KEY, String(next));
+      window.dispatchEvent(new Event(STORAGE_EVENT));
+    } catch {}
   };
 
   useEffect(() => {
@@ -328,12 +349,16 @@ export function AmbientSphereBackground() {
         ctx.rotate(angle + p.angleJitter);
         ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
 
-        // Abgerundete kleine Partikel-Kapsel / Strich
+        // Abgerundete kleine Partikel-Kapsel / Strich (mit sicherem Fallback für ältere Android WebViews)
         const halfL = length * 0.5;
         const halfT = thickness * 0.5;
-        ctx.beginPath();
-        ctx.roundRect(-halfL, -halfT, length, thickness, halfT);
-        ctx.fill();
+        if (typeof ctx.roundRect === "function") {
+          ctx.beginPath();
+          ctx.roundRect(-halfL, -halfT, length, thickness, halfT);
+          ctx.fill();
+        } else {
+          ctx.fillRect(-halfL, -halfT, length, thickness);
+        }
         ctx.restore();
       }
 

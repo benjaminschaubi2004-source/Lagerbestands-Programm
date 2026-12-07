@@ -3,6 +3,7 @@
 import { db, getDbPool } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
+import { requireAuth } from "@/lib/auth";
 
 export interface MaterialVarianteInfo {
   id: number;
@@ -49,7 +50,7 @@ export interface CreateVarianteInput {
 /**
  * Stellt sicher, dass die Spalten "lagerort", "kategorie", "einheit" und "url" in PostgreSQL existieren
  */
-export async function ensureMaterialColumns(): Promise<void> {
+async function ensureMaterialColumns(): Promise<void> {
   const pool = getDbPool();
   await pool.query(`
     ALTER TABLE "Material" ADD COLUMN IF NOT EXISTS "lagerort" TEXT;
@@ -60,6 +61,9 @@ export async function ensureMaterialColumns(): Promise<void> {
 }
 
 export async function getMaterialien(search?: string): Promise<MaterialWithVarianten[]> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     await ensureMaterialColumns();
   } catch {}
@@ -123,6 +127,9 @@ export async function createMaterial(data: CreateMaterialInput): Promise<{
   error?: string;
   material?: MaterialWithVarianten;
 }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const name = data.name?.trim();
   const hersteller = data.hersteller?.trim() || null;
   const beschreibung = data.beschreibung?.trim() || null;
@@ -242,6 +249,9 @@ export async function updateMaterial(
     einheit?: string | null;
   }
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const name = data.name?.trim();
   const hersteller = data.hersteller !== undefined ? (data.hersteller?.trim() || null) : undefined;
   const beschreibung = data.beschreibung !== undefined ? (data.beschreibung?.trim() || null) : undefined;
@@ -310,6 +320,9 @@ export async function setMaterialKategorie(
   id: number,
   kategorie: "STANDARD" | "SCHRAUBEN_KLEINKRAM"
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureMaterialColumns();
     const einheit = kategorie === "SCHRAUBEN_KLEINKRAM" ? "Pakete" : "Stk.";
@@ -347,6 +360,9 @@ export async function setMaterialKategorie(
 }
 
 export async function deleteMaterial(id: number): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const toDelete = await db.material.findUnique({ where: { id } });
     await db.material.delete({
@@ -378,6 +394,9 @@ export async function addVariante(
   materialId: number,
   data: CreateVarianteInput
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const artikelnummer = data.artikelnummer?.trim();
   const mindestbestand = Math.max(0, Number(data.mindestbestand) || 0);
   const istBestand = Math.max(0, Number(data.istBestand) || 0);
@@ -469,6 +488,9 @@ export async function updateVariante(
     url?: string | null;
   }
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const artikelnummer = data.artikelnummer?.trim();
   const mindestbestand = Math.max(0, Number(data.mindestbestand) || 0);
   const istBestand = data.istBestand !== undefined ? Math.max(0, Number(data.istBestand) || 0) : undefined;
@@ -529,6 +551,9 @@ export async function updateVarianteUrl(
   varianteId: number,
   url: string | null
 ): Promise<{ success: boolean; error?: string; url?: string | null }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureMaterialColumns();
     const id = Number(varianteId);
@@ -596,6 +621,9 @@ export async function updateVarianteUrl(
 }
 
 export async function deleteVariante(id: number): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const toDeleteVar = await db.materialVariante.findUnique({
       where: { id },
@@ -645,6 +673,9 @@ export async function getVarianteByMaterialAndGroesse(
   materialId: number,
   groesseId: number
 ): Promise<TechnikerLookupResult> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return { found: false, error: auth.error };
+
   try {
     const variante = await db.materialVariante.findUnique({
       where: {
@@ -706,6 +737,9 @@ export interface BuchungInfo {
 }
 
 export async function getBuchungen(limit = 25): Promise<BuchungInfo[]> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     const list = await db.buchung.findMany({
       take: limit,
@@ -737,6 +771,9 @@ export async function bookBestand(
   menge: number,
   typ: "ausgabe" | "einnahme"
 ): Promise<{ success: boolean; error?: string; neuerBestand?: number }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   if (menge <= 0) {
     return { success: false, error: "Die Menge muss mindestens 1 sein." };
   }
@@ -867,6 +904,9 @@ export async function orderMaterialVariante(
   varianteId: number,
   options?: OrderMaterialInput
 ): Promise<OrderResult> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const id = Number(varianteId);
     if (!id || isNaN(id)) {
@@ -960,6 +1000,9 @@ export async function orderMaterialVariante(
 export async function cancelOrderMaterialVariante(
   varianteId: number
 ): Promise<OrderResult> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     const id = Number(varianteId);
     if (!id || isNaN(id)) {

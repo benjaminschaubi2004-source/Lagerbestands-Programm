@@ -71,9 +71,10 @@ export function HomeLockScreen({
       // Falls ein Ziel per Redirect gewünscht war und die Rolle passt
       if (redirectTarget) {
         const role = res.user.role;
+        const isMonteur = role === "TECHNIKER" || role === "MONTEUR";
         const isTargetAllowed =
           role === "ADMIN" ||
-          (redirectTarget.startsWith("/techniker") && role === "TECHNIKER") ||
+          ((redirectTarget.startsWith("/techniker") || redirectTarget.startsWith("/monteur")) && isMonteur) ||
           (redirectTarget.startsWith("/office") && role === "OFFICE");
 
         if (isTargetAllowed) {

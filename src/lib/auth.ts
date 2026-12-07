@@ -34,9 +34,22 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 // Erstellt ein signiertes Session-Token
+function getSessionSecret(): string {
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret && envSecret.length >= 16) {
+    return envSecret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    console.warn(
+      "[Sicherheitshinweis] SESSION_SECRET ist nicht in .env gesetzt – bitte ein zufälliges Geheimnis hinterlegen!"
+    );
+  }
+  return "lagerliste-super-secret-system-key-2026";
+}
+
 function createSessionToken(user: SessionUser): string {
   const payload = Buffer.from(JSON.stringify(user)).toString("base64url");
-  const secret = process.env.SESSION_SECRET || "lagerliste-super-secret-system-key-2026";
+  const secret = getSessionSecret();
   const signature = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
   return `${payload}.${signature}`;
 }
@@ -45,7 +58,7 @@ function verifySessionToken(token: string): SessionUser | null {
   try {
     const [payload, signature] = token.split(".");
     if (!payload || !signature) return null;
-    const secret = process.env.SESSION_SECRET || "lagerliste-super-secret-system-key-2026";
+    const secret = getSessionSecret();
     const expectedSignature = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
     if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
       return null;
@@ -55,6 +68,34 @@ function verifySessionToken(token: string): SessionUser | null {
   } catch {
     return null;
   }
+}
+
+// Zentrale Berechtigungsprüfung für Server Actions
+export async function requireAuth(allowedRoles?: UserRole[]): Promise<
+  | { ok: true; user: SessionUser }
+  | { ok: false; error: string }
+> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, error: "Anmeldung erforderlich. Bitte melde dich erneut an." };
+  }
+
+  if (!allowedRoles || allowedRoles.length === 0) {
+    return { ok: true, user };
+  }
+
+  const isMonteur = user.role === "TECHNIKER" || user.role === "MONTEUR";
+  const allowsMonteur = allowedRoles.includes("TECHNIKER") || allowedRoles.includes("MONTEUR");
+
+  if (
+    user.role === "ADMIN" ||
+    allowedRoles.includes(user.role) ||
+    (isMonteur && allowsMonteur)
+  ) {
+    return { ok: true, user };
+  }
+
+  return { ok: false, error: "Keine Berechtigung für diese Aktion." };
 }
 
 // Aktuell eingeloggten User abrufen

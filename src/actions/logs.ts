@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, requireAuth } from "@/lib/auth";
 import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
@@ -63,6 +63,9 @@ export async function getActivityLogs(options?: {
   search?: string;
   limit?: number;
 }): Promise<ActivityLogItem[]> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     const where: any = {};
 
@@ -120,13 +123,14 @@ export async function clearAndBackupAllLogs(): Promise<{
   buchungCount?: number;
 }> {
   try {
-    const currentUser = await getCurrentUser();
-    if (currentUser && currentUser.role !== "ADMIN") {
+    const auth = await requireAuth(["ADMIN"]);
+    if (!auth.ok) {
       return {
         success: false,
         message: "Nur Administratoren duerfen Logs leeren und archivieren.",
       };
     }
+    const currentUser = auth.user;
 
     ensureBackupDir();
 
@@ -290,6 +294,9 @@ export async function clearAndBackupAllLogs(): Promise<{
 }
 
 export async function getLogBackupsList(): Promise<LogBackupItem[]> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     ensureBackupDir();
     const files = fs.readdirSync(BACKUP_DIR);
@@ -325,6 +332,9 @@ export async function getLogBackupsList(): Promise<LogBackupItem[]> {
 }
 
 export async function getLogBackupFileContent(filename: string): Promise<string | null> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return null;
+
   try {
     ensureBackupDir();
     const safeName = path.basename(filename);

@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 
 export interface VarianteStatistik {
   varianteId: number;
@@ -54,6 +55,26 @@ export interface LagerStatistikData {
 }
 
 export async function getLagerStatistik(): Promise<LagerStatistikData> {
+  const emptyStats: LagerStatistikData = {
+    gesamtEinheitenIst: 0,
+    materialienGesamt: 0,
+    variantenGesamt: 0,
+    kritischeVarianten: 0,
+    ausverkaufteVarianten: 0,
+    bestellteVarianten: 0,
+    gesunderBestand: 0,
+    gesamtZugangMenge: 0,
+    gesamtZugangBuchungen: 0,
+    gesamtAbgangMenge: 0,
+    gesamtAbgangBuchungen: 0,
+    gesamtBuchungen: 0,
+    herstellerListe: [],
+    variantenStatistik: [],
+  };
+
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return emptyStats;
+
   try {
     const materialien = await db.material.findMany({
       orderBy: { name: "asc" },

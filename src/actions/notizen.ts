@@ -2,6 +2,7 @@
 
 import { db, getDbPool } from "@/lib/db";
 import { revalidatePath } from "next/cache";
+import { requireAuth } from "@/lib/auth";
 
 export interface MonteurNotizItem {
   id: number;
@@ -76,7 +77,7 @@ function mapRowToNotiz(row: any): MonteurNotizItem {
  * Stellt sicher, dass die Tabelle "MonteurNotiz" in PostgreSQL existiert
  * und entfernt alle bisherigen Notiz-Einträge aus dem ActivityLog, da Notizen streng privat sind.
  */
-export async function ensureMonteurNotizTable(): Promise<void> {
+async function ensureMonteurNotizTable(): Promise<void> {
   const pool = getDbPool();
   await pool.query(`
     CREATE TABLE IF NOT EXISTS "MonteurNotiz" (
@@ -144,6 +145,11 @@ export async function ensureMonteurNotizTable(): Promise<void> {
 export async function getMonteurNotizen(
   bereich: "MONTEUR" | "OFFICE" | string = "MONTEUR"
 ): Promise<MonteurNotizItem[]> {
+  const auth = await requireAuth(
+    bereich === "OFFICE" ? ["OFFICE", "ADMIN"] : ["TECHNIKER", "MONTEUR", "ADMIN"]
+  );
+  if (!auth.ok) return [];
+
   try {
     await ensureMonteurNotizTable();
 
@@ -172,6 +178,9 @@ export async function getMonteurNotizen(
 export async function createMonteurNotiz(
   input: CreateMonteurNotizInput
 ): Promise<{ success: boolean; notiz?: MonteurNotizItem; error?: string }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   const trimmedInhalt = input.inhalt !== undefined ? input.inhalt.trim() : "";
   const fotoUrl = input.fotoUrl?.trim() || null;
 
@@ -252,6 +261,9 @@ export async function createMonteurNotiz(
 export async function sendNotizToOffice(
   id: number
 ): Promise<{ success: boolean; notiz?: MonteurNotizItem; error?: string }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureMonteurNotizTable();
 
@@ -307,6 +319,9 @@ export async function updateMonteurNotiz(
   id: number,
   input: UpdateMonteurNotizInput
 ): Promise<{ success: boolean; notiz?: MonteurNotizItem; error?: string }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureMonteurNotizTable();
 
@@ -417,6 +432,9 @@ export async function updateMonteurNotiz(
 export async function toggleMonteurNotizErledigt(
   id: number
 ): Promise<{ success: boolean; erledigt?: boolean; error?: string }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureMonteurNotizTable();
 
@@ -474,6 +492,11 @@ export async function deleteMonteurNotiz(
   id: number,
   bereich: "MONTEUR" | "OFFICE" | string = "MONTEUR"
 ): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(
+    bereich === "OFFICE" ? ["OFFICE", "ADMIN"] : ["TECHNIKER", "MONTEUR", "ADMIN"]
+  );
+  if (!auth.ok) return { success: false, error: auth.error };
+
   try {
     await ensureMonteurNotizTable();
 

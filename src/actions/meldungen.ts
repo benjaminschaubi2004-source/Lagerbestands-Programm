@@ -1,7 +1,7 @@
 "use server";
 
 import { db, getDbPool } from "@/lib/db";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
 
@@ -75,6 +75,9 @@ export async function ensureMeldungTable(): Promise<void> {
  * Alle Meldungen abrufen (neueste zuerst)
  */
 export async function getMeldungen(): Promise<MeldungItem[]> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return [];
+
   try {
     await ensureMeldungTable();
   } catch (err) {
@@ -110,6 +113,11 @@ export async function createMeldung(input: CreateMeldungInput): Promise<{
   error?: string;
   meldung?: MeldungItem;
 }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   const trimmedTitel = input.titel?.trim();
   const trimmedNachricht = input.nachricht?.trim();
   const trimmedAbsender = input.absenderName?.trim() || "Unbekannt";
@@ -206,6 +214,11 @@ export interface CreateQuickErrorReportInput {
 export async function createQuickErrorReport(
   input: CreateQuickErrorReportInput
 ): Promise<{ success: boolean; error?: string; meldung?: MeldungItem }> {
+  const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   const punkt = input.punkt?.trim() || "Allgemein";
   const nachricht = input.nachricht?.trim();
   const kontext = input.kontextDetails?.trim();
@@ -290,6 +303,11 @@ export async function updateMeldungStatus(
   id: number,
   input: UpdateMeldungInput
 ): Promise<{ success: boolean; error?: string; meldung?: MeldungItem }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     await ensureMeldungTable();
 
@@ -347,6 +365,11 @@ export async function updateMeldungStatus(
  * Meldung löschen (nur Admin)
  */
 export async function deleteMeldung(id: number): Promise<{ success: boolean; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     await ensureMeldungTable();
 

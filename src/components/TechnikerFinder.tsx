@@ -54,7 +54,6 @@ interface TechnikerFinderProps {
   onDataChanged: () => void;
   isStandaloneMobile?: boolean;
   isAdmin?: boolean;
-  onCustomBook?: (varianteId: number, menge: number, typ: "ausgabe" | "einnahme") => Promise<{ success: boolean; neuerBestand?: number; error?: string }>;
 }
 
 export function TechnikerFinder({
@@ -67,7 +66,6 @@ export function TechnikerFinder({
   onDataChanged,
   isStandaloneMobile = false,
   isAdmin = false,
-  onCustomBook,
 }: TechnikerFinderProps) {
   const { toast } = useToast();
   const [isClearModalOpen, setIsClearModalOpen] = useState(false);
@@ -186,9 +184,7 @@ export function TechnikerFinder({
 
     try {
       setIsBooking(true);
-      const res = onCustomBook
-        ? await onCustomBook(currentVariante.id, menge, typ)
-        : await bookBestand(currentVariante.id, menge, typ);
+      const res = await bookBestand(currentVariante.id, menge, typ);
 
       if (res.success) {
         const actionText = typ === "ausgabe" ? "Ausgabe verbucht" : "Bestand erhöht";

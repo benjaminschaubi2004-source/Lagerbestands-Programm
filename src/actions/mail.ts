@@ -2,6 +2,7 @@
 
 import nodemailer from "nodemailer";
 import { logActivity } from "@/actions/logs";
+import { requireAuth } from "@/lib/auth";
 
 export interface BedarfsMailItem {
   materialName: string;
@@ -201,6 +202,9 @@ function buildHtmlMail(items: BedarfsMailItem[], notiz?: string, dateStr?: strin
  * Prüft ob die SMTP-Umgebungsvariablen für Version B hinterlegt sind
  */
 export async function checkSmtpStatus(): Promise<SmtpConfigStatus> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) return { isConfigured: false };
+
   const host = process.env.SMTP_HOST?.trim();
   const user = process.env.SMTP_USER?.trim();
   const pass = process.env.SMTP_PASS?.trim();
@@ -234,6 +238,11 @@ export async function sendBedarfslisteSmtp(data: SendBedarfsMailInput): Promise<
   error?: string;
   messageId?: string;
 }> {
+  const auth = await requireAuth(["OFFICE", "ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
   try {
     const to = data.to?.trim();
     if (!to || !to.includes("@")) {
