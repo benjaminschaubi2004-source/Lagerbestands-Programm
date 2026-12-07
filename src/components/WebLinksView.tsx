@@ -9,6 +9,7 @@ import {
 } from "@/actions/links";
 import { WebLinkModal } from "./WebLinkModal";
 import { ConfirmModal } from "./ConfirmModal";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import { useToast } from "./Toast";
 import {
   Globe,
@@ -200,6 +201,12 @@ export function WebLinksView({ initialLinks = [], onLinksChanged }: WebLinksView
         </div>
 
         <div className="flex items-center gap-2 self-start md:self-auto flex-wrap sm:flex-nowrap">
+          <QuickErrorReportButton
+            bereich="OFFICE"
+            punkt="Wichtige Webseiten & Portale"
+            variant="compact"
+            label="Fehler"
+          />
           <button
             type="button"
             onClick={handleReload}

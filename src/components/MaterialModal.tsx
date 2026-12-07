@@ -3,13 +3,24 @@
 import React, { useState, useEffect } from "react";
 import { MaterialWithVarianten, createMaterial, updateMaterial } from "@/actions/materialien";
 import { GroesseWithCount } from "@/actions/groessen";
-import { X, Package, Bookmark, AlignLeft, Hash, Layers, Plus, Building2, Tag } from "lucide-react";
+import { X, Package, Bookmark, AlignLeft, Hash, Layers, Plus, Building2, Tag, MapPin } from "lucide-react";
 import { useToast } from "./Toast";
+
+const DEFAULT_LAGERORTE = [
+  "Hauptlager",
+  "Werkstatt",
+  "Halle 1",
+  "Halle 2",
+  "Außenlager",
+  "Lager 1",
+  "Lager 2",
+];
 
 interface MaterialModalProps {
   isOpen: boolean;
   materialToEdit?: MaterialWithVarianten | null;
   groessen: GroesseWithCount[];
+  availableLagerorte?: string[];
   initialName?: string;
   onClose: () => void;
   onSaved: (createdMaterial?: MaterialWithVarianten) => void;
@@ -19,6 +30,7 @@ export function MaterialModal({
   isOpen,
   materialToEdit,
   groessen,
+  availableLagerorte = [],
   initialName,
   onClose,
   onSaved,
@@ -28,8 +40,13 @@ export function MaterialModal({
 
   const [name, setName] = useState("");
   const [hersteller, setHersteller] = useState("");
+  const [lagerort, setLagerort] = useState("");
   const [beschreibung, setBeschreibung] = useState("");
   const [kategorie, setKategorie] = useState<"STANDARD" | "SCHRAUBEN_KLEINKRAM">("STANDARD");
+
+  const lagerortSuggestions = Array.from(
+    new Set([...availableLagerorte, ...DEFAULT_LAGERORTE].map((s) => s.trim()).filter(Boolean))
+  );
 
   // Initiale Variante beim Neuanlegen
   const [createInitialVariante, setCreateInitialVariante] = useState(true);
@@ -49,6 +66,7 @@ export function MaterialModal({
     if (materialToEdit) {
       setName(materialToEdit.name);
       setHersteller(materialToEdit.hersteller || "");
+      setLagerort(materialToEdit.lagerort || "");
       setBeschreibung(materialToEdit.beschreibung || "");
       setKategorie(
         materialToEdit.kategorie === "SCHRAUBEN_KLEINKRAM" ? "SCHRAUBEN_KLEINKRAM" : "STANDARD"
@@ -57,6 +75,7 @@ export function MaterialModal({
     } else {
       setName(initialName || "");
       setHersteller("");
+      setLagerort("");
       setBeschreibung("");
       setKategorie("STANDARD");
       setCreateInitialVariante(true);
@@ -109,6 +128,7 @@ export function MaterialModal({
       res = await updateMaterial(materialToEdit.id, {
         name: matName,
         hersteller: hersteller.trim() || null,
+        lagerort: lagerort.trim() || null,
         beschreibung,
         kategorie,
         einheit: kategorie === "SCHRAUBEN_KLEINKRAM" ? "Pakete" : "Stk.",
@@ -117,6 +137,7 @@ export function MaterialModal({
       res = await createMaterial({
         name: matName,
         hersteller: hersteller.trim() || undefined,
+        lagerort: lagerort.trim() || undefined,
         beschreibung,
         kategorie,
         einheit: kategorie === "SCHRAUBEN_KLEINKRAM" ? "Pakete" : "Stk.",
@@ -215,6 +236,30 @@ export function MaterialModal({
               onChange={(e) => setHersteller(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-zinc-300 dark:border-zinc-700 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 font-medium"
             />
+          </div>
+
+          {/* Lager / Lagerort (optional) */}
+          <div>
+            <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-1 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-emerald-500" />
+                Lager / Lagerort
+              </span>
+              <span className="text-[11px] font-normal text-zinc-400 dark:text-zinc-500">optional</span>
+            </label>
+            <input
+              type="text"
+              list="lagerort-suggestions"
+              placeholder="z. B. Hauptlager, Halle 2, Regal B3, Werkstatt..."
+              value={lagerort}
+              onChange={(e) => setLagerort(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-zinc-300 dark:border-zinc-700 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
+            />
+            <datalist id="lagerort-suggestions">
+              {lagerortSuggestions.map((ort) => (
+                <option key={ort} value={ort} />
+              ))}
+            </datalist>
           </div>
 
           {/* Beschreibung */}

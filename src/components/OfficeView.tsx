@@ -12,6 +12,7 @@ import { MassRechner } from "./MassRechner";
 import { MeldungForm } from "./MeldungForm";
 import { WebLinksView } from "./WebLinksView";
 import { MonteurNotizenView } from "./MonteurNotizenView";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import {
   Search,
   Filter,
@@ -43,6 +44,7 @@ import {
   Globe,
   Mail,
   FileText,
+  MapPin,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { BestellModal, ModalVarianteTarget } from "./BestellModal";
@@ -65,6 +67,7 @@ interface FlatVarianteRow {
   materialId: number;
   materialName: string;
   hersteller: string | null;
+  lagerort?: string | null;
   materialBeschreibung: string | null;
   kategorie?: string | null;
   einheit?: string | null;
@@ -208,6 +211,7 @@ export function OfficeView({
           materialId: m.id,
           materialName: m.name,
           hersteller: m.hersteller,
+          lagerort: m.lagerort ?? null,
           materialBeschreibung: m.beschreibung,
           kategorie: m.kategorie,
           einheit: m.einheit,
@@ -306,6 +310,7 @@ export function OfficeView({
         const searchableString = [
           row.materialName,
           row.hersteller || "",
+          row.lagerort || "",
           row.varianteName,
           row.artikelnummer,
           row.materialBeschreibung || "",
@@ -660,16 +665,37 @@ export function OfficeView({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={handleReload}
-          disabled={isPending}
-          className="self-end sm:self-auto px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-          title="Bestand und Statistiken live neu laden"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isPending ? "animate-spin text-blue-600" : ""}`} />
-          <span>Daten aktualisieren</span>
-        </button>
+        <div className="flex items-center gap-2 self-end sm:self-auto">
+          <QuickErrorReportButton
+            bereich="OFFICE"
+            punkt={
+              activeOfficeTab === "tabelle"
+                ? "Office – Bestandsübersicht"
+                : activeOfficeTab === "statistik"
+                ? "Office – Statistik"
+                : activeOfficeTab === "autos"
+                ? "Office – Fuhrpark / Autos"
+                : activeOfficeTab === "links"
+                ? "Office – Wichtige Webseiten"
+                : activeOfficeTab === "notizen"
+                ? "Office – Notizen"
+                : activeOfficeTab === "rechner"
+                ? "Office – Maß-Rechner"
+                : "Office – Meldungen"
+            }
+            variant="compact"
+          />
+          <button
+            type="button"
+            onClick={handleReload}
+            disabled={isPending}
+            className="px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+            title="Bestand und Statistiken live neu laden"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isPending ? "animate-spin text-blue-600" : ""}`} />
+            <span>Daten aktualisieren</span>
+          </button>
+        </div>
       </div>
 
       {activeOfficeTab === "notizen" ? (
@@ -1118,6 +1144,18 @@ export function OfficeView({
                               <span>{row.hersteller}</span>
                             </span>
                           )}
+                          {row.lagerort && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-md font-semibold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              <span>{row.lagerort}</span>
+                            </span>
+                          )}
+                          <QuickErrorReportButton
+                            bereich="OFFICE"
+                            punkt={`Material: ${row.materialName} (${row.varianteName})`}
+                            kontextDetails={`Art.-Nr.: ${row.artikelnummer} | Ist-Bestand: ${row.istBestand} | Mindestbestand: ${row.mindestbestand}${row.lagerort ? ` | Lager: ${row.lagerort}` : ""}`}
+                            variant="icon"
+                          />
                           {rowIsKleinkram && (
                             <span className="text-[11px] px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200 border border-amber-300 dark:border-amber-700 flex items-center gap-1 shadow-2xs">
                               <span>🔩 Schrauben/Kleinkram</span>

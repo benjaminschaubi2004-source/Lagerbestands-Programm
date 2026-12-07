@@ -22,6 +22,7 @@ import { WebLinksView } from "./WebLinksView";
 import { OfficeView } from "./OfficeView";
 import { UserHeaderBadge } from "./UserHeaderBadge";
 import { AndroidAppView } from "./AndroidAppView";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import { ToastProvider } from "./Toast";
 import Link from "next/link";
 import {
@@ -160,6 +161,36 @@ export function Dashboard({
 
               {/* Actions, User Badge & Role Switcher */}
               <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+                <QuickErrorReportButton
+                  bereich="ADMIN"
+                  punkt={`Admin – ${
+                    activeTab === "materialien"
+                      ? "Materialien"
+                      : activeTab === "statistik"
+                      ? "Statistik"
+                      : activeTab === "autos"
+                      ? "Fuhrpark / Autos"
+                      : activeTab === "meldungen"
+                      ? "Meldungen"
+                      : activeTab === "links"
+                      ? "Webseiten"
+                      : activeTab === "groessen"
+                      ? "Größen"
+                      : activeTab === "users"
+                      ? "Benutzer"
+                      : activeTab === "logs"
+                      ? "Audit-Log"
+                      : activeTab === "office"
+                      ? "Office-Vorschau"
+                      : activeTab === "apk"
+                      ? "Android App"
+                      : "Monteur-Vorschau"
+                  }`}
+                  absenderName={currentUser?.name || currentUser?.username || "Admin"}
+                  variant="compact"
+                  label="Fehler"
+                />
+
                 <button
                   onClick={reloadData}
                   disabled={isPending}

@@ -22,11 +22,13 @@ import {
   AlertTriangle,
   PlusCircle,
   Tag,
+  MapPin,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { MaterialModal } from "./MaterialModal";
 import { VarianteModal } from "./VarianteModal";
 import { ConfirmModal } from "./ConfirmModal";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 
 interface MaterialienTableProps {
   initialMaterialien: MaterialWithVarianten[];
@@ -44,6 +46,7 @@ export function MaterialienTable({
   const { toast } = useToast();
   const [materialien, setMaterialien] = useState<MaterialWithVarianten[]>(initialMaterialien);
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedLagerFilter, setSelectedLagerFilter] = useState<string>("ALL");
   const [expandedMaterialIds, setExpandedMaterialIds] = useState<number[]>([]);
 
   // Material Modal (Create / Edit)
@@ -74,22 +77,39 @@ export function MaterialienTable({
     );
   };
 
-  const filteredItems = useMemo(() => {
-    if (!searchTerm.trim()) return materialien;
-    const term = searchTerm.toLowerCase();
+  const availableLagerorte = useMemo(() => {
+    const set = new Set<string>();
+    materialien.forEach((m) => {
+      if (m.lagerort && m.lagerort.trim()) set.add(m.lagerort.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [materialien]);
 
+  const filteredItems = useMemo(() => {
     return materialien.filter((m) => {
+      if (selectedLagerFilter !== "ALL") {
+        if (selectedLagerFilter === "__NONE__") {
+          if (m.lagerort && m.lagerort.trim()) return false;
+        } else if ((m.lagerort || "").trim() !== selectedLagerFilter) {
+          return false;
+        }
+      }
+
+      if (!searchTerm.trim()) return true;
+      const term = searchTerm.toLowerCase();
+
       const matchName = m.name.toLowerCase().includes(term);
       const matchHersteller = m.hersteller && m.hersteller.toLowerCase().includes(term);
+      const matchLagerort = m.lagerort && m.lagerort.toLowerCase().includes(term);
       const matchDesc = m.beschreibung && m.beschreibung.toLowerCase().includes(term);
       const matchVar = m.varianten.some(
         (v) =>
           v.artikelnummer.toLowerCase().includes(term) ||
           v.groesse.name.toLowerCase().includes(term)
       );
-      return matchName || matchHersteller || matchDesc || matchVar;
+      return matchName || matchHersteller || matchLagerort || matchDesc || matchVar;
     });
-  }, [materialien, searchTerm]);
+  }, [materialien, searchTerm, selectedLagerFilter]);
 
   // Material CRUD handlers
   const handleOpenCreateMaterial = () => {
@@ -149,24 +169,53 @@ export function MaterialienTable({
     <div className="space-y-4">
       {/* Steuerungsleiste */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Material, Artikelnummer oder Größe suchen..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 text-sm border border-zinc-300 dark:border-zinc-700 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Material, Lager, Artikelnummer oder Größe suchen..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-sm border border-zinc-300 dark:border-zinc-700 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          {availableLagerorte.length > 0 && (
+            <div className="relative sm:w-48">
+              <MapPin className="w-3.5 h-3.5 text-emerald-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={selectedLagerFilter}
+                onChange={(e) => setSelectedLagerFilter(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 text-xs sm:text-sm font-medium border border-zinc-300 dark:border-zinc-700 rounded-lg bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                title="Nach Lager filtern"
+              >
+                <option value="ALL">Alle Lager ({materialien.length})</option>
+                {availableLagerorte.map((ort) => (
+                  <option key={ort} value={ort}>
+                    📍 {ort}
+                  </option>
+                ))}
+                <option value="__NONE__">Ohne Lagerangabe</option>
+              </select>
+            </div>
+          )}
         </div>
 
-        <button
-          onClick={handleOpenCreateMaterial}
-          className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Neues Material anlegen
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <QuickErrorReportButton
+            bereich="ADMIN"
+            punkt="Materialverwaltung"
+            variant="compact"
+          />
+          <button
+            onClick={handleOpenCreateMaterial}
+            className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-xs shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            Neues Material anlegen
+          </button>
+        </div>
       </div>
 
       {/* Materialliste mit verschachtelten Größen-Varianten */}
@@ -214,6 +263,12 @@ export function MaterialienTable({
                           <span className="text-xs px-2 py-0.5 rounded-md font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 flex items-center gap-1">
                             <span>🏷️</span>
                             <span>{m.hersteller}</span>
+                          </span>
+                        )}
+                        {m.lagerort && (
+                          <span className="text-xs px-2 py-0.5 rounded-md font-semibold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <span>{m.lagerort}</span>
                           </span>
                         )}
                         {m.kategorie === "SCHRAUBEN_KLEINKRAM" && (
@@ -280,6 +335,13 @@ export function MaterialienTable({
                       <PlusCircle className="w-3.5 h-3.5" />
                       Größe hinzufügen
                     </button>
+
+                    <QuickErrorReportButton
+                      bereich="ADMIN"
+                      punkt={`Material: ${m.name}`}
+                      kontextDetails={`Material-ID: ${m.id}${m.hersteller ? ` | Hersteller: ${m.hersteller}` : ""}${m.lagerort ? ` | Lager: ${m.lagerort}` : ""}`}
+                      variant="icon"
+                    />
 
                     <button
                       onClick={() => handleOpenEditMaterial(m)}
@@ -408,6 +470,7 @@ export function MaterialienTable({
         isOpen={isMaterialModalOpen}
         materialToEdit={editingMaterial}
         groessen={groessen}
+        availableLagerorte={availableLagerorte}
         onClose={() => setIsMaterialModalOpen(false)}
         onSaved={onChanged}
       />

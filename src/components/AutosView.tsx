@@ -4,6 +4,7 @@ import React, { useState, useMemo, useTransition } from "react";
 import { AutoItem, getAutos, deleteAuto, updateAuto, seedSampleAutos } from "@/actions/autos";
 import { AutoModal } from "./AutoModal";
 import { ConfirmModal } from "./ConfirmModal";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import { useToast } from "./Toast";
 import {
   Car,
@@ -229,6 +230,12 @@ export function AutosView({ initialAutos = [] }: AutosViewProps) {
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-semibold border border-blue-200 dark:border-blue-800">
               Office
             </span>
+            <QuickErrorReportButton
+              bereich="OFFICE"
+              punkt="Fuhrpark & Auto-Verwaltung"
+              variant="compact"
+              label="Fehler"
+            />
           </div>
           <p className="text-xs text-zinc-500 mt-1">
             Fahrzeuge erfassen, bekannte Mängel/Defekte dokumentieren und TÜV-Termine überwachen.

@@ -21,6 +21,7 @@ import {
   Layers,
   Package,
   FolderArchive,
+  AlertTriangle,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { ConfirmModal } from "./ConfirmModal";
@@ -137,6 +138,7 @@ export function ActivityLogView({ initialLogs, onLogsCleared }: ActivityLogViewP
     if (aktion === "EINNAHME") return <ArrowUpCircle className="w-4 h-4 text-emerald-600" />;
     if (aktion.includes("CREATE")) return <PlusCircle className="w-4 h-4 text-indigo-600" />;
     if (aktion.includes("DELETE")) return <Trash2 className="w-4 h-4 text-red-600" />;
+    if (aktion === "FEHLERMELDUNG") return <AlertTriangle className="w-4 h-4 text-red-600" />;
     if (aktion.includes("UPDATE")) return <Edit2 className="w-4 h-4 text-amber-600" />;
     if (aktion === "LOGIN") return <LogIn className="w-4 h-4 text-emerald-600" />;
     if (aktion === "LOGOUT") return <LogOut className="w-4 h-4 text-zinc-400" />;

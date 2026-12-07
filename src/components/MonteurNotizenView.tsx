@@ -10,6 +10,7 @@ import {
 } from "@/actions/notizen";
 import { MonteurNotizModal } from "./MonteurNotizModal";
 import { ConfirmModal } from "./ConfirmModal";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import { useToast } from "./Toast";
 import {
   FileText,
@@ -292,17 +293,26 @@ export function MonteurNotizenView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setEditingNotiz(null);
-            setIsModalOpen(true);
-          }}
-          className="min-h-[44px] px-4 py-2.5 rounded-xl font-extrabold text-xs text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-md shadow-indigo-500/20 transition-all flex items-center gap-1.5 cursor-pointer touch-manipulation shrink-0 active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ Neue Notiz</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <QuickErrorReportButton
+            bereich={bereich === "OFFICE" ? "OFFICE" : "MONTEUR"}
+            punkt={bereich === "OFFICE" ? "Office-Notizblock" : "Monteur-Notizblock"}
+            absenderName={currentMonteurName}
+            variant="compact"
+            label="Fehler"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setEditingNotiz(null);
+              setIsModalOpen(true);
+            }}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl font-extrabold text-xs text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 shadow-md shadow-indigo-500/20 transition-all flex items-center gap-1.5 cursor-pointer touch-manipulation shrink-0 active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Neue Notiz</span>
+          </button>
+        </div>
       </div>
 
       {/* Such- und Status-Filterleiste */}

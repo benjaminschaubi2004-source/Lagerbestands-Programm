@@ -29,6 +29,7 @@ export interface MaterialWithVarianten {
   name: string;
   hersteller: string | null;
   beschreibung: string | null;
+  lagerort?: string | null;
   kategorie?: string | null;
   einheit?: string | null;
   createdAt: Date;
@@ -46,11 +47,12 @@ export interface CreateVarianteInput {
 }
 
 /**
- * Stellt sicher, dass die Spalten "kategorie", "einheit" und "url" in PostgreSQL existieren
+ * Stellt sicher, dass die Spalten "lagerort", "kategorie", "einheit" und "url" in PostgreSQL existieren
  */
 export async function ensureMaterialColumns(): Promise<void> {
   const pool = getDbPool();
   await pool.query(`
+    ALTER TABLE "Material" ADD COLUMN IF NOT EXISTS "lagerort" TEXT;
     ALTER TABLE "Material" ADD COLUMN IF NOT EXISTS "kategorie" TEXT DEFAULT 'STANDARD';
     ALTER TABLE "Material" ADD COLUMN IF NOT EXISTS "einheit" TEXT DEFAULT 'Stk.';
     ALTER TABLE "MaterialVariante" ADD COLUMN IF NOT EXISTS "url" TEXT;
@@ -71,6 +73,7 @@ export async function getMaterialien(search?: string): Promise<MaterialWithVaria
         { name: { contains: term, mode: "insensitive" } },
         { hersteller: { contains: term, mode: "insensitive" } },
         { beschreibung: { contains: term, mode: "insensitive" } },
+        { lagerort: { contains: term, mode: "insensitive" } },
         {
           varianten: {
             some: {
@@ -109,6 +112,7 @@ export interface CreateMaterialInput {
   name: string;
   hersteller?: string | null;
   beschreibung?: string | null;
+  lagerort?: string | null;
   kategorie?: string | null;
   einheit?: string | null;
   varianten?: CreateVarianteInput[];
@@ -122,6 +126,7 @@ export async function createMaterial(data: CreateMaterialInput): Promise<{
   const name = data.name?.trim();
   const hersteller = data.hersteller?.trim() || null;
   const beschreibung = data.beschreibung?.trim() || null;
+  const lagerort = data.lagerort?.trim() || null;
   const kategorie = data.kategorie?.trim() || "STANDARD";
   const einheit = kategorie === "SCHRAUBEN_KLEINKRAM" ? "Pakete" : (data.einheit?.trim() || "Stk.");
 
@@ -130,6 +135,7 @@ export async function createMaterial(data: CreateMaterialInput): Promise<{
   }
 
   try {
+    await ensureMaterialColumns();
     const existing = await db.material.findUnique({
       where: { name },
     });
@@ -186,6 +192,7 @@ export async function createMaterial(data: CreateMaterialInput): Promise<{
         name,
         hersteller,
         beschreibung,
+        lagerort,
         kategorie,
         einheit,
         ...(validVariantsToCreate.length > 0
@@ -208,7 +215,7 @@ export async function createMaterial(data: CreateMaterialInput): Promise<{
     await logActivity({
       bereich: "ADMIN",
       aktion: "MATERIAL_CREATE",
-      beschreibung: `Neues Material "${name}"${hersteller ? ` (Hersteller: ${hersteller})` : ""} angelegt.`,
+      beschreibung: `Neues Material "${name}"${hersteller ? ` (Hersteller: ${hersteller})` : ""}${lagerort ? ` [Lager: ${lagerort}]` : ""} angelegt.`,
       details: validVariantsToCreate.length > 0 ? `${validVariantsToCreate.length} initiale Größen-Variante(n) erstellt.` : undefined,
     });
 
@@ -230,6 +237,7 @@ export async function updateMaterial(
     name: string;
     hersteller?: string | null;
     beschreibung?: string | null;
+    lagerort?: string | null;
     kategorie?: string | null;
     einheit?: string | null;
   }
@@ -237,6 +245,7 @@ export async function updateMaterial(
   const name = data.name?.trim();
   const hersteller = data.hersteller !== undefined ? (data.hersteller?.trim() || null) : undefined;
   const beschreibung = data.beschreibung !== undefined ? (data.beschreibung?.trim() || null) : undefined;
+  const lagerort = data.lagerort !== undefined ? (data.lagerort?.trim() || null) : undefined;
   const kategorie = data.kategorie !== undefined ? (data.kategorie?.trim() || "STANDARD") : undefined;
   const einheit =
     kategorie !== undefined
@@ -270,6 +279,7 @@ export async function updateMaterial(
         name,
         ...(hersteller !== undefined ? { hersteller } : {}),
         ...(beschreibung !== undefined ? { beschreibung } : {}),
+        ...(lagerort !== undefined ? { lagerort } : {}),
         ...(kategorie !== undefined ? { kategorie } : {}),
         ...(einheit !== undefined ? { einheit } : {}),
       },
@@ -278,7 +288,7 @@ export async function updateMaterial(
     await logActivity({
       bereich: "ADMIN",
       aktion: "MATERIAL_UPDATE",
-      beschreibung: `Material ID #${id} aktualisiert ("${name}"${hersteller ? `, Hersteller: "${hersteller}"` : ""}${kategorie ? `, Tag: "${kategorie}"` : ""}).`,
+      beschreibung: `Material ID #${id} aktualisiert ("${name}"${hersteller ? `, Hersteller: "${hersteller}"` : ""}${lagerort ? `, Lager: "${lagerort}"` : ""}${kategorie ? `, Tag: "${kategorie}"` : ""}).`,
     });
 
     revalidatePath("/");

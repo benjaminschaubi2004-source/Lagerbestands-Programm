@@ -1,6 +1,7 @@
 "use server";
 
 import { db, getDbPool } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
 
@@ -187,6 +188,98 @@ export async function createMeldung(input: CreateMeldungInput): Promise<{
   } catch (error: any) {
     console.error("Fehler beim Erstellen der Meldung:", error);
     return { success: false, error: error.message || "Fehler beim Speichern der Meldung in der Datenbank." };
+  }
+}
+
+export interface CreateQuickErrorReportInput {
+  punkt: string;
+  nachricht: string;
+  bereich: "MONTEUR" | "OFFICE" | "ADMIN" | string;
+  absenderName?: string;
+  prioritaet?: "NORMAL" | "WICHTIG" | "DRINGEND" | string;
+  kontextDetails?: string;
+}
+
+/**
+ * Schnelle Fehlermeldung von jedem beliebigen Punkt der App direkt an den Admin + Eintrag im ActivityLog
+ */
+export async function createQuickErrorReport(
+  input: CreateQuickErrorReportInput
+): Promise<{ success: boolean; error?: string; meldung?: MeldungItem }> {
+  const punkt = input.punkt?.trim() || "Allgemein";
+  const nachricht = input.nachricht?.trim();
+  const kontext = input.kontextDetails?.trim();
+  const prioritaet = input.prioritaet?.trim() || "WICHTIG";
+  const bereich = input.bereich?.trim() || "MONTEUR";
+
+  if (!nachricht) {
+    return { success: false, error: "Bitte gib eine kurze Nachricht zum Fehler ein." };
+  }
+
+  let absender = input.absenderName?.trim() || "";
+  try {
+    const currentUser = await getCurrentUser();
+    if (currentUser) {
+      absender = currentUser.name || currentUser.username;
+    }
+  } catch {}
+  if (!absender) {
+    absender = bereich === "OFFICE" ? "Office" : bereich === "ADMIN" ? "Admin" : "Monteur";
+  }
+
+  const titel = `Fehler: ${punkt}`;
+  const fullNachricht = kontext
+    ? `${nachricht}\n\n--- Automatischer Kontext ---\nBereich: ${bereich}\nStelle: ${punkt}\n${kontext}`
+    : `${nachricht}\n\n(Gemeldet bei: ${punkt})`;
+
+  try {
+    await ensureMeldungTable();
+
+    let newMeldung: MeldungItem;
+    if ((db as any)?.meldung?.create) {
+      newMeldung = await (db as any).meldung.create({
+        data: {
+          titel,
+          kategorie: "PROBLEM",
+          nachricht: fullNachricht,
+          bereich,
+          absenderName: absender,
+          prioritaet,
+          status: "OFFEN",
+        },
+      });
+    } else {
+      const pool = getDbPool();
+      const res = await pool.query(
+        `INSERT INTO "Meldung"
+          ("titel", "kategorie", "nachricht", "bereich", "absenderName", "prioritaet", "status", "createdAt", "updatedAt")
+         VALUES ($1, 'PROBLEM', $2, $3, $4, $5, 'OFFEN', NOW(), NOW())
+         RETURNING *;`,
+        [titel, fullNachricht, bereich, absender, prioritaet]
+      );
+      newMeldung = mapRowToMeldung(res.rows[0]);
+    }
+
+    // Immer verbindlich im ActivityLog protokollieren
+    await logActivity({
+      bereich: bereich === "OFFICE" ? "OFFICE" : bereich === "ADMIN" ? "ADMIN" : "TECHNIKER",
+      aktion: "FEHLERMELDUNG",
+      beschreibung: `Fehlermeldung bei "${punkt}" von ${absender}: ${
+        nachricht.length > 140 ? `${nachricht.slice(0, 140)}...` : nachricht
+      }`,
+      details: kontext ? `Nachricht: ${nachricht} | Kontext: ${kontext}` : `Nachricht: ${nachricht}`,
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/office");
+    revalidatePath("/monteur");
+    revalidatePath("/techniker");
+    revalidatePath("/");
+
+    return { success: true, meldung: newMeldung };
+  } catch (error: any) {
+    console.error("Fehler beim Senden der Fehlermeldung:", error);
+    return { success: false, error: error.message || "Fehlermeldung konnte nicht gesendet werden." };
   }
 }
 

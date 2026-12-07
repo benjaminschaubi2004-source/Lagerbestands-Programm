@@ -44,6 +44,7 @@ model Material {
   name         String             @unique
   hersteller   String?
   beschreibung String?
+  lagerort     String?            // Lager / Lagerort (z.B. "Hauptlager", "Halle 2", "Regal B3")
   kategorie    String?            @default("STANDARD") // "STANDARD" | "SCHRAUBEN_KLEINKRAM"
   einheit      String?            @default("Stk.")     // "Stk." | "Pakete"
   createdAt    DateTime           @default(now())

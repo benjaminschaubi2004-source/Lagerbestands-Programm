@@ -28,6 +28,7 @@ import {
   Ruler,
   RefreshCw,
   RotateCcw,
+  MapPin,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { VarianteModal } from "./VarianteModal";
@@ -36,6 +37,7 @@ import { ConfirmModal } from "./ConfirmModal";
 import { FahrzeugSchadenMelder } from "./FahrzeugSchadenMelder";
 import { MassRechner } from "./MassRechner";
 import { MeldungForm } from "./MeldungForm";
+import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import { clearAndBackupAllLogs } from "@/actions/logs";
 import { AutoItem } from "@/actions/autos";
 import { MonteurNotizItem } from "@/actions/notizen";
@@ -115,6 +117,7 @@ export function TechnikerFinder({
       (m) =>
         m.name.toLowerCase().includes(term) ||
         (m.hersteller && m.hersteller.toLowerCase().includes(term)) ||
+        (m.lagerort && m.lagerort.toLowerCase().includes(term)) ||
         (m.beschreibung && m.beschreibung.toLowerCase().includes(term))
     );
   }, [materialien, materialSearch]);
@@ -217,10 +220,24 @@ export function TechnikerFinder({
         });
       };
 
+      const activeViewLabel =
+        activeMobileView === "buchen"
+          ? "Monteur – Material & Buchung"
+          : activeMobileView === "notizen"
+          ? "Monteur – Notizen"
+          : activeMobileView === "schaden"
+          ? "Monteur – Auto-Schaden"
+          : activeMobileView === "rechner"
+          ? "Monteur – Maß-Rechner"
+          : activeMobileView === "meldung"
+          ? "Monteur – Meldung"
+          : "Monteur – Journal";
+
       return (
         <div className="w-full max-w-2xl mx-auto space-y-4 pb-16 touch-manipulation">
           {/* Umschalter für Monteure: Material buchen vs. Notizen vs. Auto-Schaden vs. Maß-Rechner vs. Meldung an Admin vs. Journal */}
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
             <button
               type="button"
               onClick={() => setActiveMobileView("buchen")}
@@ -309,6 +326,16 @@ export function TechnikerFinder({
                 </span>
               )}
             </button>
+            </div>
+            <div className="flex items-center justify-end px-1">
+              <QuickErrorReportButton
+                bereich="MONTEUR"
+                punkt={activeViewLabel}
+                absenderName={currentMonteurName}
+                variant="compact"
+                label={`Fehler melden (${activeViewLabel.replace("Monteur – ", "")})`}
+              />
+            </div>
           </div>
 
           {/* VIEW 1: MATERIAL BUCHEN */}
@@ -378,7 +405,8 @@ export function TechnikerFinder({
                       {filteredMaterialien.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.name}
-                          {m.hersteller ? ` [${m.hersteller}]` : ""} ({m.varianten.length}{" "}
+                          {m.hersteller ? ` [${m.hersteller}]` : ""}
+                          {m.lagerort ? ` • 📍 ${m.lagerort}` : ""} ({m.varianten.length}{" "}
                           {m.varianten.length === 1 ? "Variante" : "Varianten"})
                         </option>
                       ))}
@@ -487,6 +515,12 @@ export function TechnikerFinder({
                               🏷️ {currentMaterial.hersteller}
                             </span>
                           )}
+                          {currentMaterial?.lagerort && (
+                            <span className="text-xs px-2 py-0.5 rounded-md font-semibold bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              <span>Lager: {currentMaterial.lagerort}</span>
+                            </span>
+                          )}
                           {isKleinkram && (
                             <span className="text-xs px-2 py-0.5 rounded-md font-bold bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200 border border-amber-300 dark:border-amber-700 flex items-center gap-1 shadow-2xs">
                               <span>🔩 Schrauben/Kleinkram</span>
@@ -501,8 +535,8 @@ export function TechnikerFinder({
                         </div>
                       </div>
 
-                      {/* Status-Badge */}
-                      <div>
+                      {/* Status-Badge + Fehler melden */}
+                      <div className="flex items-center gap-2 flex-wrap">
                         {isBelowMin ? (
                           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300 border border-red-300 dark:border-red-800">
                             <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
@@ -514,6 +548,14 @@ export function TechnikerFinder({
                             <span>Bestand OK</span>
                           </div>
                         )}
+                        <QuickErrorReportButton
+                          bereich="MONTEUR"
+                          punkt={`Material: ${currentMaterial?.name || ""} (${currentVariante.groesse.name})`}
+                          kontextDetails={`Art.-Nr.: ${currentVariante.artikelnummer} | Ist-Bestand: ${currentVariante.istBestand} | Mindestbestand: ${currentVariante.mindestbestand}${currentMaterial?.lagerort ? ` | Lager: ${currentMaterial.lagerort}` : ""}`}
+                          absenderName={currentMonteurName}
+                          variant="compact"
+                          label="Fehler"
+                        />
                       </div>
                     </div>
 

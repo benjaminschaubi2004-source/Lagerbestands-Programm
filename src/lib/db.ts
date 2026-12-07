@@ -33,7 +33,7 @@ export function getDbPool(): Pool {
   return pool;
 }
 
-const DB_SCHEMA_VERSION = "2026-11-28-v13";
+const DB_SCHEMA_VERSION = "2026-12-07-v14";
 
 export function getPrismaClient(): PrismaClient {
   // Verwirft veraltete gecachte Instanzen bei Schema-Änderungen
