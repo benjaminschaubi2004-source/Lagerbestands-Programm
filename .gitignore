@@ -59,3 +59,8 @@ next-env.d.ts
 
 # local helper scripts
 push.bat
+
+# network notifier runtime files
+.network-notify-state.json
+.network-notify.lock
+network-notify.log
