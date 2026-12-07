@@ -1,6 +1,9 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { Sparkles } from "lucide-react";
+
+const STORAGE_KEY = "lagerliste_ambient_sphere_enabled";
 
 interface FieldParticle {
   // Basisposition (0..1 normalisiert auf Viewport, damit Resize sauber bleibt)
@@ -129,8 +132,32 @@ function getOrbColor(angleRad: number, hueJitter: number, isDark: boolean): [num
 
 export function AmbientSphereBackground() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [enabled, setEnabled] = useState<boolean>(true);
+  const [hydrated, setHydrated] = useState<boolean>(false);
+
+  // Gespeicherte Benutzereinstellung aus localStorage laden
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === "false") {
+        setEnabled(false);
+      }
+    } catch {}
+    setHydrated(true);
+  }, []);
+
+  const handleToggle = () => {
+    setEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d", { alpha: true });
@@ -326,13 +353,48 @@ export function AmbientSphereBackground() {
       window.removeEventListener("touchend", handleTouchEnd);
       darkMedia.removeEventListener?.("change", updateTheme);
     };
-  }, []);
+  }, [enabled]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none select-none"
-    />
+    <>
+      {enabled && (
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className="fixed inset-0 z-0 pointer-events-none select-none"
+        />
+      )}
+
+      {/* Kleiner, unauffälliger Ein/Aus-Knopf unten rechts für alle Benutzer */}
+      {hydrated && (
+        <button
+          type="button"
+          onClick={handleToggle}
+          aria-pressed={enabled}
+          title={
+            enabled
+              ? "Hintergrund-Sphäre ausschalten"
+              : "Hintergrund-Sphäre einschalten"
+          }
+          className={`fixed bottom-3 right-3 z-40 h-7 px-2 rounded-full border text-[10px] font-medium flex items-center gap-1.5 backdrop-blur-xs transition-all cursor-pointer select-none ${
+            enabled
+              ? "bg-white/60 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800/80 text-zinc-500 dark:text-zinc-400 opacity-45 hover:opacity-100 hover:text-indigo-600 dark:hover:text-indigo-300 shadow-2xs"
+              : "bg-zinc-100/70 dark:bg-zinc-900/70 border-zinc-200/70 dark:border-zinc-800/70 text-zinc-400 dark:text-zinc-500 opacity-40 hover:opacity-100"
+          }`}
+        >
+          <Sparkles
+            className={`w-3 h-3 shrink-0 ${
+              enabled ? "text-indigo-500/80 dark:text-indigo-400/80" : "opacity-50"
+            }`}
+          />
+          <span className="hidden sm:inline">{enabled ? "Effekt an" : "Effekt aus"}</span>
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              enabled ? "bg-indigo-500/80" : "bg-zinc-400/60"
+            }`}
+          />
+        </button>
+      )}
+    </>
   );
 }
