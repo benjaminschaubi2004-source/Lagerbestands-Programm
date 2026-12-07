@@ -3,11 +3,21 @@
 import React, { useEffect, useRef } from "react";
 
 interface SpherePoint {
-  // Exakte Position auf der Einheitskugel (r = 1)
+  // Basisposition auf der Einheitskugel (r = 1)
   bx: number;
   by: number;
   bz: number;
-  phase: number;
+  // Individuelle organische Bewegungsparameter (damit die Punkte nicht starr wirken)
+  phaseA: number;
+  phaseB: number;
+  speedA: number;
+  speedB: number;
+  radialSpread: number;
+  lagFactor: number;
+  // Aktuelle weiche Bildschirm-Position für individuelles Nachschweben
+  curX: number;
+  curY: number;
+  initialized: boolean;
   colorIndex: number;
 }
 
@@ -28,25 +38,45 @@ const DARK_COLORS: Array<[number, number, number]> = [
   [56, 189, 248],  // Sky 400
 ];
 
+// Deterministischer Pseudo-Zufallswert (0..1) für organische, aber reproduzierbare Verteilung
+function hash01(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return x - Math.floor(x);
+}
+
 /**
- * Erzeugt eine gleichmäßig verteilte, reine Fibonacci-Kugeloberfläche (r = 1)
- * für eine klar erkennbare, geometrisch saubere 3D-Kugelform.
+ * Erzeugt eine große, luftige 3D-Kugel mit organisch verteilten, leicht
+ * unabhängig schwebenden Punkten (kein starres Gitter).
  */
-function createPureSpherePoints(count: number): SpherePoint[] {
+function createOrganicSpherePoints(count: number): SpherePoint[] {
   const points: SpherePoint[] = [];
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
   for (let i = 0; i < count; i++) {
-    // Gleichmäßige Verteilung von Pol zu Pol
-    const y = 1 - ((i + 0.5) / count) * 2;
+    // Fibonacci-Basis mit leichtem organischem Jitter, damit es nicht starr-geometrisch klebt
+    const baseY = 1 - ((i + 0.5) / count) * 2;
+    const jitterY = (hash01(i * 3.1) - 0.5) * 0.09;
+    const y = Math.max(-0.98, Math.min(0.98, baseY + jitterY));
     const radiusAtY = Math.sqrt(Math.max(0, 1 - y * y));
-    const theta = goldenAngle * i;
+    const theta = goldenAngle * i + (hash01(i * 7.3) - 0.5) * 0.28;
+
+    // Leichte Schalentiefe (0.90 bis 1.12) → klar kugelförmig, aber luftig und räumlich
+    const radialSpread = 0.9 + hash01(i * 11.7) * 0.22;
 
     points.push({
       bx: Math.cos(theta) * radiusAtY,
       by: y,
       bz: Math.sin(theta) * radiusAtY,
-      phase: (i * 0.29) % (Math.PI * 2),
+      phaseA: hash01(i * 17.3) * Math.PI * 2,
+      phaseB: hash01(i * 23.9) * Math.PI * 2,
+      speedA: 0.55 + hash01(i * 5.7) * 0.65,
+      speedB: 0.4 + hash01(i * 13.1) * 0.55,
+      radialSpread,
+      // Jeder Punkt folgt der Maus mit leicht unterschiedlicher Trägheit (weicher Schwarm-Effekt)
+      lagFactor: 0.065 + hash01(i * 19.3) * 0.095,
+      curX: 0,
+      curY: 0,
+      initialized: false,
       colorIndex: i % LIGHT_COLORS.length,
     });
   }
@@ -72,9 +102,9 @@ export function AmbientSphereBackground() {
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Dichtere, feine Punkte für eine sehr klare Kugel-Silhouette
-    const sphereCount = width < 640 ? 280 : 480;
-    const points = createPureSpherePoints(sphereCount);
+    // Luftigere Punktanzahl auf großer Kugel → mehr Abstand zwischen den einzelnen Punkten
+    const sphereCount = width < 640 ? 220 : 360;
+    const points = createOrganicSpherePoints(sphereCount);
 
     const resize = () => {
       width = window.innerWidth;
@@ -89,13 +119,13 @@ export function AmbientSphereBackground() {
 
     resize();
 
-    // Mittelpunkt folgt direkt dem Mauszeiger (sanft geglättet)
+    // Mauszeiger ist der Mittelpunkt der Sphäre
     const pointer = {
       active: false,
       targetX: width * 0.5,
-      targetY: height * 0.32,
+      targetY: height * 0.38,
       centerX: width * 0.5,
-      centerY: height * 0.32,
+      centerY: height * 0.38,
     };
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -107,7 +137,7 @@ export function AmbientSphereBackground() {
     const handleMouseLeave = () => {
       pointer.active = false;
       pointer.targetX = width * 0.5;
-      pointer.targetY = height * 0.32;
+      pointer.targetY = height * 0.38;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -159,30 +189,30 @@ export function AmbientSphereBackground() {
 
       ctx.clearRect(0, 0, width, height);
 
-      // Wenn Maus im Fenster: Mauszeiger ist direkt der Mittelpunkt der Kugel
-      const idleX = width * 0.5 + Math.sin(time * 0.3) * Math.min(width * 0.08, 80);
-      const idleY = height * 0.32 + Math.cos(time * 0.24) * Math.min(height * 0.04, 35);
+      // Wenn Maus im Fenster: Mauszeiger ist der Mittelpunkt der Sphäre
+      const idleX = width * 0.5 + Math.sin(time * 0.28) * Math.min(width * 0.08, 90);
+      const idleY = height * 0.38 + Math.cos(time * 0.22) * Math.min(height * 0.04, 40);
 
       const desiredX = pointer.active ? pointer.targetX : idleX;
       const desiredY = pointer.active ? pointer.targetY : idleY;
 
-      // Direktes, aber seidenweiches Folgen zum Mauszeiger als Zentrum
-      const followSpeed = pointer.active ? 0.16 : 0.04;
+      const followSpeed = pointer.active ? 0.14 : 0.035;
       pointer.centerX += (desiredX - pointer.centerX) * followSpeed;
       pointer.centerY += (desiredY - pointer.centerY) * followSpeed;
 
-      // Langsames, sanftes Pulsieren (Atemzyklus ca. 7 Sekunden)
-      const pulseWave = Math.sin(time * 0.9);
-      const pulseRadiusScale = 1 + pulseWave * 0.055;
-      const pulseAlphaBoost = 0.92 + ((pulseWave + 1) * 0.5) * 0.22;
+      // Langsames, sanftes Pulsieren (Atemzyklus ~7 Sekunden)
+      const pulseWave = Math.sin(time * 0.85);
+      const pulseRadiusScale = 1 + pulseWave * 0.06;
+      const pulseAlphaBoost = 0.9 + ((pulseWave + 1) * 0.5) * 0.24;
 
-      const baseRadius = Math.min(width, height) * (width < 640 ? 0.3 : 0.25);
-      const radius = Math.max(125, Math.min(baseRadius, 240)) * pulseRadiusScale;
-      const perspective = radius * 3.4;
+      // Deutlich größere Sphäre
+      const baseRadius = Math.min(width, height) * (width < 640 ? 0.44 : 0.42);
+      const radius = Math.max(190, Math.min(baseRadius, 410)) * pulseRadiusScale;
+      const perspective = radius * 3.2;
 
-      // Ruhige, gleichmäßige 3D-Kugelrotation
-      const rotY = time * 0.22;
-      const rotX = 0.28 + Math.sin(time * 0.16) * 0.18;
+      // Ruhige 3D-Kugelrotation
+      const rotY = time * 0.19;
+      const rotX = 0.26 + Math.sin(time * 0.14) * 0.18;
 
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
@@ -191,11 +221,11 @@ export function AmbientSphereBackground() {
 
       const palette = isDark ? DARK_COLORS : LIGHT_COLORS;
 
-      // Sehr dezenter kugelförmiger Lichtschein im Zentrum der Sphäre
+      // Dezenter weicher Lichtschein in der Mitte der Kugel
       const glow = ctx.createRadialGradient(
         pointer.centerX,
         pointer.centerY,
-        radius * 0.08,
+        radius * 0.06,
         pointer.centerX,
         pointer.centerY,
         radius * 1.15
@@ -206,7 +236,7 @@ export function AmbientSphereBackground() {
         glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       } else {
         glow.addColorStop(0, "rgba(79, 70, 229, 0.05)");
-        glow.addColorStop(0.65, "rgba(6, 182, 212, 0.022)");
+        glow.addColorStop(0.65, "rgba(6, 182, 212, 0.02)");
         glow.addColorStop(1, "rgba(255, 255, 255, 0)");
       }
       ctx.fillStyle = glow;
@@ -214,7 +244,6 @@ export function AmbientSphereBackground() {
       ctx.arc(pointer.centerX, pointer.centerY, radius * 1.15, 0, Math.PI * 2);
       ctx.fill();
 
-      // Alle Punkte streng auf der 3D-Kugeloberfläche projizieren & nach Tiefe sortieren
       const projected: Array<{
         sx: number;
         sy: number;
@@ -229,11 +258,14 @@ export function AmbientSphereBackground() {
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
 
-        // Minimales individuelles Mikropulsieren (hält die Kugelform perfekt rund)
-        const microScale = 1 + Math.sin(time * 1.1 + p.phase) * 0.012;
-        const px = p.bx * radius * microScale;
-        const py = p.by * radius * microScale;
-        const pz = p.bz * radius * microScale;
+        // Sanftes, unabhängiges Atmen & Driften jedes Punktes (nicht starr zusammengeschweißt)
+        const driftR =
+          p.radialSpread + Math.sin(time * p.speedA + p.phaseA) * 0.065;
+        const driftTangential = Math.cos(time * p.speedB + p.phaseB) * 0.045;
+
+        const px = (p.bx + -p.bz * driftTangential) * radius * driftR;
+        const py = (p.by + Math.sin(time * p.speedB + p.phaseA) * 0.04) * radius * driftR;
+        const pz = (p.bz + p.bx * driftTangential) * radius * driftR;
 
         // Rotation um Y-Achse
         const x1 = px * cosY - pz * sinY;
@@ -244,23 +276,32 @@ export function AmbientSphereBackground() {
         const z2 = py * sinX + z1 * cosX;
 
         const scale = perspective / (perspective - z2);
-        const sx = pointer.centerX + x1 * scale;
-        const sy = pointer.centerY + y2 * scale;
+        const targetSx = pointer.centerX + x1 * scale;
+        const targetSy = pointer.centerY + y2 * scale;
 
-        // Plastische 3D-Kugel-Tiefenschattierung: vorne klarer, hinten sanfter
-        // zNorm: 0 = ganz hinten (-radius), 1 = ganz vorne (+radius)
-        const zNorm = Math.max(0, Math.min(1, (z2 + radius) / (radius * 2)));
-        const easedDepth = Math.pow(zNorm, 1.35);
+        // Individuelles Nachschweben beim Bewegen der Maus → lebendiger Schwarm statt starrer Block
+        if (!p.initialized || prefersReducedMotion) {
+          p.curX = targetSx;
+          p.curY = targetSy;
+          p.initialized = true;
+        } else {
+          p.curX += (targetSx - p.curX) * p.lagFactor;
+          p.curY += (targetSy - p.curY) * p.lagFactor;
+        }
 
-        // Kleine, feine Punkte (~0.65 px hinten bis ~1.65 px vorne)
-        const dotSize = (0.65 + easedDepth * 0.95) * Math.min(scale, 1.2);
+        // Plastische 3D-Kugel-Tiefenschattierung
+        const zNorm = Math.max(0, Math.min(1, (z2 + radius * 1.15) / (radius * 2.3)));
+        const easedDepth = Math.pow(zNorm, 1.3);
+
+        // Feine, kleine Punkte (~0.7 px hinten bis ~1.7 px vorne)
+        const dotSize = (0.7 + easedDepth * 0.98) * Math.min(scale, 1.2);
         const baseAlpha = isDark ? 0.1 + easedDepth * 0.52 : 0.08 + easedDepth * 0.44;
-        const alpha = Math.min(0.75, baseAlpha * pulseAlphaBoost);
+        const alpha = Math.min(0.76, baseAlpha * pulseAlphaBoost);
 
         const [r, g, b] = palette[p.colorIndex];
         projected.push({
-          sx,
-          sy,
+          sx: p.curX,
+          sy: p.curY,
           z: z2,
           size: dotSize,
           alpha,
