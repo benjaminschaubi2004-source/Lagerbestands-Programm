@@ -81,9 +81,9 @@ else
   echo '  SMTP_HOST="smtp.gmail.com"'
   echo '  SMTP_PORT="465"'
   echo '  SMTP_SECURE="true"'
-  echo '  SMTP_USER="deine.adresse@gmail.com"'
+  echo '  SMTP_USER="deine.absender@gmail.com"'
   echo '  SMTP_PASS="dein-16-stelliges-google-app-passwort"'
-  echo '  NOTIFY_EMAIL_TO="deine.adresse@gmail.com"'
+  echo '  NOTIFY_EMAIL_TO="adresseneingang@gmail.com"'
   echo ""
   echo "Danach testen mit:"
   echo "  node $SCRIPT_PATH --test"

@@ -16,6 +16,7 @@ dotenv.config({ path: path.join(APP_DIR, ".env") });
 
 const STATE_FILE = path.join(APP_DIR, ".network-notify-state.json");
 const LOCK_FILE = path.join(APP_DIR, ".network-notify.lock");
+const DEFAULT_NOTIFY_EMAIL_TO = "adresseneingang@gmail.com";
 
 const args = new Set(process.argv.slice(2));
 const IS_TEST = args.has("--test");
@@ -351,7 +352,7 @@ async function main() {
     const smtpPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || "")
       .replace(/\s+/g, "")
       .trim();
-    const notifyTo = (process.env.NOTIFY_EMAIL_TO || smtpUser).trim();
+    const notifyTo = (process.env.NOTIFY_EMAIL_TO || DEFAULT_NOTIFY_EMAIL_TO).trim();
     const smtpHost = (process.env.SMTP_HOST || "smtp.gmail.com").trim();
     const smtpPort = Number(process.env.SMTP_PORT || 465);
     const smtpSecure =
