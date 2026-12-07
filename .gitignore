@@ -53,6 +53,7 @@ next-env.d.ts
 
 # local binaries
 *.apk
+!public/downloads/*.apk
 
 # local backups
 /backups

@@ -34,14 +34,14 @@ export function AndroidAppView() {
         <div className="relative z-10 max-w-3xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-semibold mb-4">
             <Smartphone className="w-3.5 h-3.5" />
-            <span>Offizielle Android Apps (Release v1.0)</span>
+            <span>Offizielle Android Apps (Release v2.0 – Stand Dez. 2026)</span>
           </div>
 
           <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight mb-3">
             Lagerliste für Android
           </h1>
           <p className="text-sm sm:text-base text-zinc-300 leading-relaxed mb-6 max-w-2xl">
-            Installiere die Lagerliste als eigenständige App auf Android-Smartphones und -Tablets. Ideal für Monteure in der Werkstatt, vor dem Lagerregal, fürs Office oder als autarke Offline-Demo ohne Serververbindung.
+            Installiere die Lagerliste als eigenständige App auf Android-Smartphones und -Tablets (inkl. Foto-Upload für Notizen, Login-Unterstützung, Lagerort-Anzeige, Maß-Rechner &amp; aktualisierter Offline-Demo).
           </p>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">

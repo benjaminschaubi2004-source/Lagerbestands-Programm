@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import { MaterialWithVarianten, BuchungInfo } from "@/actions/materialien";
 import { GroesseWithCount } from "@/actions/groessen";
 import { AutoItem } from "@/actions/autos";
+import { WebLinkItem } from "@/actions/links";
 import { LagerStatistikData } from "@/actions/statistik";
 import { TechnikerFinder } from "./TechnikerFinder";
 import { OfficeView } from "./OfficeView";
@@ -22,12 +23,14 @@ interface DemoClientPageProps {
   initialMaterialien: MaterialWithVarianten[];
   initialGroessen: GroesseWithCount[];
   initialAutos: AutoItem[];
+  initialLinks?: WebLinkItem[];
 }
 
 export function DemoClientPage({
   initialMaterialien,
   initialGroessen,
   initialAutos,
+  initialLinks = [],
 }: DemoClientPageProps) {
   return (
     <ToastProvider>
@@ -35,6 +38,7 @@ export function DemoClientPage({
         initialMaterialien={initialMaterialien}
         initialGroessen={initialGroessen}
         initialAutos={initialAutos}
+        initialLinks={initialLinks}
       />
     </ToastProvider>
   );
@@ -44,6 +48,7 @@ function DemoClientPageContent({
   initialMaterialien,
   initialGroessen,
   initialAutos,
+  initialLinks = [],
 }: DemoClientPageProps) {
   const { toast } = useToast();
 
@@ -138,7 +143,7 @@ function DemoClientPageContent({
   };
 
   return (
-    <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col">
+    <div className="min-h-screen bg-transparent text-zinc-900 dark:text-zinc-100 flex flex-col">
       {/* 1. Auffälliges Demo-Modus Banner */}
       <div className="bg-amber-600 text-white px-3 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between shadow-md">
         <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-2">
@@ -229,6 +234,7 @@ function DemoClientPageContent({
             materialien={materialien}
             initialStatistik={null}
             initialAutos={autos}
+            initialLinks={initialLinks}
           />
         )}
       </main>
