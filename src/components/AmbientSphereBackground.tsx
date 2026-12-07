@@ -3,17 +3,15 @@
 import React, { useEffect, useRef } from "react";
 
 interface SpherePoint {
-  // Normalisierte Fibonacci-Position auf der Einheitskugel
+  // Exakte Position auf der Einheitskugel (r = 1)
   bx: number;
   by: number;
   bz: number;
   phase: number;
-  sizeFactor: number;
   colorIndex: number;
-  isHalo: boolean;
 }
 
-// Antigravity-inspirierte Farbpalette (Indigo, Blau, Cyan, Violett, Akzent-Rose)
+// Feine Antigravity-Farbpalette (Indigo, Blau, Cyan, Violett)
 const LIGHT_COLORS: Array<[number, number, number]> = [
   [79, 70, 229],   // Indigo 600
   [37, 99, 235],   // Blue 600
@@ -30,12 +28,17 @@ const DARK_COLORS: Array<[number, number, number]> = [
   [56, 189, 248],  // Sky 400
 ];
 
-function createFibonacciSpherePoints(sphereCount: number, haloCount: number): SpherePoint[] {
+/**
+ * Erzeugt eine gleichmäßig verteilte, reine Fibonacci-Kugeloberfläche (r = 1)
+ * für eine klar erkennbare, geometrisch saubere 3D-Kugelform.
+ */
+function createPureSpherePoints(count: number): SpherePoint[] {
   const points: SpherePoint[] = [];
   const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 
-  for (let i = 0; i < sphereCount; i++) {
-    const y = 1 - (i / (sphereCount - 1)) * 2;
+  for (let i = 0; i < count; i++) {
+    // Gleichmäßige Verteilung von Pol zu Pol
+    const y = 1 - ((i + 0.5) / count) * 2;
     const radiusAtY = Math.sqrt(Math.max(0, 1 - y * y));
     const theta = goldenAngle * i;
 
@@ -43,28 +46,8 @@ function createFibonacciSpherePoints(sphereCount: number, haloCount: number): Sp
       bx: Math.cos(theta) * radiusAtY,
       by: y,
       bz: Math.sin(theta) * radiusAtY,
-      phase: (i * 0.37) % (Math.PI * 2),
-      sizeFactor: 0.75 + ((i * 19) % 10) * 0.05,
+      phase: (i * 0.29) % (Math.PI * 2),
       colorIndex: i % LIGHT_COLORS.length,
-      isHalo: false,
-    });
-  }
-
-  // Sanfter äußerer Partikel-Halo um die Sphäre
-  for (let i = 0; i < haloCount; i++) {
-    const y = (Math.sin(i * 1.7) * 0.85);
-    const radiusAtY = Math.sqrt(Math.max(0.05, 1 - y * y));
-    const theta = goldenAngle * (i + sphereCount) * 1.3;
-    const dist = 1.18 + ((i * 13) % 10) * 0.045;
-
-    points.push({
-      bx: Math.cos(theta) * radiusAtY * dist,
-      by: y * dist,
-      bz: Math.sin(theta) * radiusAtY * dist,
-      phase: (i * 0.61) % (Math.PI * 2),
-      sizeFactor: 0.55 + ((i * 7) % 10) * 0.04,
-      colorIndex: (i + 2) % LIGHT_COLORS.length,
-      isHalo: true,
     });
   }
 
@@ -89,9 +72,9 @@ export function AmbientSphereBackground() {
     let height = window.innerHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const sphereCount = width < 640 ? 210 : 340;
-    const haloCount = width < 640 ? 45 : 85;
-    const points = createFibonacciSpherePoints(sphereCount, haloCount);
+    // Dichtere, feine Punkte für eine sehr klare Kugel-Silhouette
+    const sphereCount = width < 640 ? 280 : 480;
+    const points = createPureSpherePoints(sphereCount);
 
     const resize = () => {
       width = window.innerWidth;
@@ -106,17 +89,13 @@ export function AmbientSphereBackground() {
 
     resize();
 
-    // Maus-Zustand (sanft interpoliert, startet oben-mittig)
+    // Mittelpunkt folgt direkt dem Mauszeiger (sanft geglättet)
     const pointer = {
       active: false,
       targetX: width * 0.5,
-      targetY: height * 0.28,
-      x: width * 0.5,
-      y: height * 0.28,
+      targetY: height * 0.32,
       centerX: width * 0.5,
-      centerY: height * 0.3,
-      vx: 0,
-      vy: 0,
+      centerY: height * 0.32,
     };
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -128,7 +107,7 @@ export function AmbientSphereBackground() {
     const handleMouseLeave = () => {
       pointer.active = false;
       pointer.targetX = width * 0.5;
-      pointer.targetY = height * 0.28;
+      pointer.targetY = height * 0.32;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -180,36 +159,30 @@ export function AmbientSphereBackground() {
 
       ctx.clearRect(0, 0, width, height);
 
-      // Sanftes Folgen der Maus + ruhiges Eigen-Schweben wenn inaktiv
-      const idleX = width * 0.5 + Math.sin(time * 0.35) * Math.min(width * 0.12, 120);
-      const idleY = height * 0.3 + Math.cos(time * 0.28) * Math.min(height * 0.06, 50);
+      // Wenn Maus im Fenster: Mauszeiger ist direkt der Mittelpunkt der Kugel
+      const idleX = width * 0.5 + Math.sin(time * 0.3) * Math.min(width * 0.08, 80);
+      const idleY = height * 0.32 + Math.cos(time * 0.24) * Math.min(height * 0.04, 35);
 
-      const desiredPointerX = pointer.active ? pointer.targetX : idleX;
-      const desiredPointerY = pointer.active ? pointer.targetY : idleY;
+      const desiredX = pointer.active ? pointer.targetX : idleX;
+      const desiredY = pointer.active ? pointer.targetY : idleY;
 
-      pointer.x += (desiredPointerX - pointer.x) * 0.09;
-      pointer.y += (desiredPointerY - pointer.y) * 0.09;
+      // Direktes, aber seidenweiches Folgen zum Mauszeiger als Zentrum
+      const followSpeed = pointer.active ? 0.16 : 0.04;
+      pointer.centerX += (desiredX - pointer.centerX) * followSpeed;
+      pointer.centerY += (desiredY - pointer.centerY) * followSpeed;
 
-      // Sphären-Zentrum folgt der Maus sanft wie ein magnetisches Antigravity-Feld
-      const desiredCenterX = pointer.active
-        ? width * 0.5 + (pointer.x - width * 0.5) * 0.52
-        : idleX;
-      const desiredCenterY = pointer.active
-        ? height * 0.32 + (pointer.y - height * 0.32) * 0.45
-        : idleY;
+      // Langsames, sanftes Pulsieren (Atemzyklus ca. 7 Sekunden)
+      const pulseWave = Math.sin(time * 0.9);
+      const pulseRadiusScale = 1 + pulseWave * 0.055;
+      const pulseAlphaBoost = 0.92 + ((pulseWave + 1) * 0.5) * 0.22;
 
-      pointer.centerX += (desiredCenterX - pointer.centerX) * 0.055;
-      pointer.centerY += (desiredCenterY - pointer.centerY) * 0.055;
+      const baseRadius = Math.min(width, height) * (width < 640 ? 0.3 : 0.25);
+      const radius = Math.max(125, Math.min(baseRadius, 240)) * pulseRadiusScale;
+      const perspective = radius * 3.4;
 
-      const baseRadius = Math.min(width, height) * (width < 640 ? 0.36 : 0.33);
-      const radius = Math.max(150, Math.min(baseRadius, 310));
-      const perspective = radius * 3.1;
-
-      // Sanfte 3D-Rotation (reagiert zusätzlich subtil auf Mausposition)
-      const tiltY = ((pointer.x - width * 0.5) / Math.max(width, 1)) * 0.65;
-      const tiltX = ((pointer.y - height * 0.5) / Math.max(height, 1)) * 0.45;
-      const rotY = time * 0.22 + tiltY;
-      const rotX = Math.sin(time * 0.18) * 0.25 - tiltX;
+      // Ruhige, gleichmäßige 3D-Kugelrotation
+      const rotY = time * 0.22;
+      const rotX = 0.28 + Math.sin(time * 0.16) * 0.18;
 
       const cosY = Math.cos(rotY);
       const sinY = Math.sin(rotY);
@@ -217,30 +190,31 @@ export function AmbientSphereBackground() {
       const sinX = Math.sin(rotX);
 
       const palette = isDark ? DARK_COLORS : LIGHT_COLORS;
-      const interactionRadius = radius * 0.85;
 
-      // Sehr subtiler weicher Lichtschimmer hinter der Sphäre
+      // Sehr dezenter kugelförmiger Lichtschein im Zentrum der Sphäre
       const glow = ctx.createRadialGradient(
         pointer.centerX,
         pointer.centerY,
-        radius * 0.05,
+        radius * 0.08,
         pointer.centerX,
         pointer.centerY,
-        radius * 1.35
+        radius * 1.15
       );
       if (isDark) {
-        glow.addColorStop(0, "rgba(99, 102, 241, 0.09)");
-        glow.addColorStop(0.55, "rgba(56, 189, 248, 0.04)");
+        glow.addColorStop(0, "rgba(99, 102, 241, 0.075)");
+        glow.addColorStop(0.65, "rgba(56, 189, 248, 0.03)");
         glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       } else {
-        glow.addColorStop(0, "rgba(79, 70, 229, 0.06)");
-        glow.addColorStop(0.55, "rgba(6, 182, 212, 0.03)");
+        glow.addColorStop(0, "rgba(79, 70, 229, 0.05)");
+        glow.addColorStop(0.65, "rgba(6, 182, 212, 0.022)");
         glow.addColorStop(1, "rgba(255, 255, 255, 0)");
       }
       ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, width, height);
+      ctx.beginPath();
+      ctx.arc(pointer.centerX, pointer.centerY, radius * 1.15, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Punkte in 3D transformieren, sortieren (hinten -> vorne) & zeichnen
+      // Alle Punkte streng auf der 3D-Kugeloberfläche projizieren & nach Tiefe sortieren
       const projected: Array<{
         sx: number;
         sy: number;
@@ -250,18 +224,16 @@ export function AmbientSphereBackground() {
         r: number;
         g: number;
         b: number;
-        stretch: number;
-        angle: number;
       }> = [];
 
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
 
-        // Organisches Atmen / Wellenbewegung auf der Kugeloberfläche
-        const wave = 1 + Math.sin(time * 1.45 + p.phase + p.by * 2.5) * 0.045;
-        const px = p.bx * radius * wave;
-        const py = p.by * radius * wave;
-        const pz = p.bz * radius * wave;
+        // Minimales individuelles Mikropulsieren (hält die Kugelform perfekt rund)
+        const microScale = 1 + Math.sin(time * 1.1 + p.phase) * 0.012;
+        const px = p.bx * radius * microScale;
+        const py = p.by * radius * microScale;
+        const pz = p.bz * radius * microScale;
 
         // Rotation um Y-Achse
         const x1 = px * cosY - pz * sinY;
@@ -272,32 +244,18 @@ export function AmbientSphereBackground() {
         const z2 = py * sinX + z1 * cosX;
 
         const scale = perspective / (perspective - z2);
-        let sx = pointer.centerX + x1 * scale;
-        let sy = pointer.centerY + y2 * scale;
+        const sx = pointer.centerX + x1 * scale;
+        const sy = pointer.centerY + y2 * scale;
 
-        // Maus-Kraftfeld: Punkte nahe der Maus wölben sich weich auf und richten sich aus
-        let boost = 0;
-        let angle = 0;
-        if (pointer.active) {
-          const dx = sx - pointer.x;
-          const dy = sy - pointer.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < interactionRadius && dist > 0.001) {
-            const norm = 1 - dist / interactionRadius;
-            boost = norm * norm;
-            const push = boost * 22 * scale;
-            sx += (dx / dist) * push;
-            sy += (dy / dist) * push;
-            angle = Math.atan2(dy, dx);
-          }
-        }
+        // Plastische 3D-Kugel-Tiefenschattierung: vorne klarer, hinten sanfter
+        // zNorm: 0 = ganz hinten (-radius), 1 = ganz vorne (+radius)
+        const zNorm = Math.max(0, Math.min(1, (z2 + radius) / (radius * 2)));
+        const easedDepth = Math.pow(zNorm, 1.35);
 
-        // Tiefenabhängige Helligkeit & Größe
-        const depthNorm = (z2 + radius * 1.3) / (radius * 2.6);
-        const clampedDepth = Math.max(0.08, Math.min(1, depthNorm));
-        const baseAlpha = p.isHalo ? 0.14 : isDark ? 0.42 : 0.36;
-        const alpha = Math.min(0.85, baseAlpha * clampedDepth + boost * (isDark ? 0.42 : 0.34));
-        const dotSize = (p.sizeFactor * (1.2 + clampedDepth * 1.65) + boost * 1.5) * Math.min(scale, 1.35);
+        // Kleine, feine Punkte (~0.65 px hinten bis ~1.65 px vorne)
+        const dotSize = (0.65 + easedDepth * 0.95) * Math.min(scale, 1.2);
+        const baseAlpha = isDark ? 0.1 + easedDepth * 0.52 : 0.08 + easedDepth * 0.44;
+        const alpha = Math.min(0.75, baseAlpha * pulseAlphaBoost);
 
         const [r, g, b] = palette[p.colorIndex];
         projected.push({
@@ -309,8 +267,6 @@ export function AmbientSphereBackground() {
           r,
           g,
           b,
-          stretch: 1 + boost * 1.35,
-          angle,
         });
       }
 
@@ -319,21 +275,9 @@ export function AmbientSphereBackground() {
       for (let i = 0; i < projected.length; i++) {
         const pt = projected[i];
         ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${pt.alpha.toFixed(3)})`;
-
-        if (pt.stretch > 1.08) {
-          // Leicht länglicher Antigravity-Partikelstrich bei Maus-Interaktion
-          ctx.save();
-          ctx.translate(pt.sx, pt.sy);
-          ctx.rotate(pt.angle);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, pt.size * pt.stretch, pt.size * 0.78, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        } else {
-          ctx.beginPath();
-          ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        ctx.beginPath();
+        ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
+        ctx.fill();
       }
 
       if (!prefersReducedMotion) {
