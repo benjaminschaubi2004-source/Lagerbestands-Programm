@@ -30,8 +30,8 @@ function hash01(n: number): number {
  */
 function createParticleField(width: number, height: number): FieldParticle[] {
   const isMobile = width < 640;
-  // Ziel-Abstand zwischen Partikeln (locker und luftig wie auf antigravity.google)
-  const spacing = isMobile ? 42 : 44;
+  // Ziel-Abstand zwischen Partikeln (dichter und satter wie auf antigravity.google)
+  const spacing = isMobile ? 34 : 34;
   const cols = Math.ceil(width / spacing) + 2;
   const rows = Math.ceil(height / spacing) + 2;
 
@@ -241,12 +241,12 @@ export function AmbientSphereBackground() {
       orb.x += (desiredX - orb.x) * lerp;
       orb.y += (desiredY - orb.y) * lerp;
 
-      // Langsames, ruhiges Pulsieren des gesamten Orbs (~7,5 Sekunden Zyklus)
-      const pulse = 1 + Math.sin(time * 0.82) * 0.07;
+      // Spürbares, lebendiges Pulsieren des gesamten Orbs (~4,3 Sekunden Zyklus)
+      const pulse = 1 + Math.sin(time * 1.45) * 0.13;
 
       // Großer, eindrucksvoller Orb-Radius (wie auf antigravity.google)
       const baseMaxRadius = Math.min(width, height) * (width < 640 ? 0.62 : 0.58);
-      const outerRadius = Math.max(240, Math.min(baseMaxRadius, 520)) * pulse;
+      const outerRadius = Math.max(240, Math.min(baseMaxRadius, 540)) * pulse;
       const innerClearRadius = outerRadius * 0.22;
 
       for (let i = 0; i < particles.length; i++) {
@@ -282,9 +282,9 @@ export function AmbientSphereBackground() {
             : 1;
         const intensity = Math.max(0, Math.min(1, outerFade * innerSoft));
 
-        // Minimale sanfte radiale Ausdehnung (Kugel-Wölbung um den Mauszeiger)
+        // Sanfte radiale Ausdehnung (Kugel-Wölbung um den Mauszeiger, pulsiert leicht mit)
         const angle = Math.atan2(dy, dx);
-        const bulge = Math.sin(norm * Math.PI) * 18 * pulse;
+        const bulge = Math.sin(norm * Math.PI) * 24 * pulse;
         const drawX = px + Math.cos(angle) * bulge;
         const drawY = py + Math.sin(angle) * bulge;
 
