@@ -689,13 +689,13 @@ export function FotoAbbuchungView({
           </div>
         </div>
 
-        {/* Einrichtungs-Hinweis falls noch kein Provider in .env konfiguriert */}
+        {/* Einrichtungs-Hinweis falls noch kein Provider im Admin aktiviert */}
         {configStatus && (!configStatus.configured || showConfigHelp) && (
-          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3.5 text-xs text-amber-950 dark:text-amber-200 space-y-2">
+          <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3.5 text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <div className="font-bold flex items-center gap-1.5">
                 <Info className="w-4 h-4 text-amber-600 shrink-0" />
-                Einrichtung auf dem Raspberry Pi 5 (in <code className="font-mono">.env</code>)
+                Foto-Erkennung noch nicht eingerichtet
               </div>
               {configStatus.configured && (
                 <button
@@ -708,27 +708,11 @@ export function FotoAbbuchungView({
               )}
             </div>
             <p>
-              Wähle eine der beiden Optionen in der <code className="font-mono">.env</code> auf dem Pi 5
-              (und danach <code className="font-mono">pm2 restart lagerliste --update-env</code>):
+              Der Administrator kann unter <strong>Admin → Foto-Scan KI</strong> direkt{" "}
+              <strong>Google Gemini Vision</strong> (inkl. API-Key) oder{" "}
+              <strong>lokales Ollama</strong> auswählen und speichern – ohne Server-Neustart oder{" "}
+              <code className="font-mono">.env</code>-Änderung.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-[11px]">
-              <div className="rounded-lg bg-white/80 dark:bg-zinc-900/80 border border-amber-200 dark:border-amber-900 p-2.5 space-y-1">
-                <div className="font-sans font-bold text-xs text-indigo-700 dark:text-indigo-300">
-                  Option A: Google Gemini Vision (empfohlen)
-                </div>
-                <div>FOTO_SCAN_PROVIDER=&quot;gemini&quot;</div>
-                <div>GEMINI_API_KEY=&quot;dein-key&quot;</div>
-                <div>GEMINI_MODEL=&quot;gemini-2.5-flash&quot;</div>
-              </div>
-              <div className="rounded-lg bg-white/80 dark:bg-zinc-900/80 border border-amber-200 dark:border-amber-900 p-2.5 space-y-1">
-                <div className="font-sans font-bold text-xs text-emerald-700 dark:text-emerald-300">
-                  Option B: 100 % lokal auf Pi 5 (Ollama)
-                </div>
-                <div>FOTO_SCAN_PROVIDER=&quot;ollama&quot;</div>
-                <div>OLLAMA_BASE_URL=&quot;http://127.0.0.1:11434&quot;</div>
-                <div>OLLAMA_MODEL=&quot;qwen2.5vl:3b&quot;</div>
-              </div>
-            </div>
           </div>
         )}
 

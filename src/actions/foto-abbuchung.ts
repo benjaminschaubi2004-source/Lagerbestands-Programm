@@ -16,6 +16,8 @@ export interface FotoScanConfigStatus {
   availableProviders: FotoScanProvider[];
   providerSetting: FotoScanProviderSetting;
   hasGeminiApiKey: boolean;
+  geminiKeyMasked: string | null;
+  geminiKeySource: "admin" | "env" | null;
   geminiModel: string;
   ollamaModel: string;
   ollamaBaseUrl: string;
@@ -26,6 +28,8 @@ export interface FotoScanConfigStatus {
 
 export interface SaveFotoScanConfigInput {
   providerSetting: FotoScanProviderSetting;
+  geminiApiKey?: string;
+  clearGeminiApiKey?: boolean;
   geminiModel?: string;
   ollamaBaseUrl?: string;
   ollamaModel?: string;
@@ -45,6 +49,7 @@ export interface TestFotoScanConnectionResult {
 
 interface PersistedFotoScanConfig {
   providerSetting: FotoScanProviderSetting;
+  geminiApiKey?: string;
   geminiModel?: string;
   ollamaBaseUrl?: string;
   ollamaModel?: string;
@@ -53,6 +58,13 @@ interface PersistedFotoScanConfig {
 }
 
 const CONFIG_FILE_PATH = path.join(process.cwd(), ".foto-scan-config.json");
+
+function maskApiKey(key: string | null): string | null {
+  if (!key) return null;
+  const trimmed = key.trim();
+  if (trimmed.length <= 8) return "••••••••";
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
 
 async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
   try {
@@ -64,6 +76,10 @@ async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
     }
     return {
       providerSetting: setting,
+      geminiApiKey:
+        typeof parsed.geminiApiKey === "string" && parsed.geminiApiKey.trim()
+          ? parsed.geminiApiKey.trim()
+          : undefined,
       geminiModel: typeof parsed.geminiModel === "string" ? parsed.geminiModel.trim() : undefined,
       ollamaBaseUrl: typeof parsed.ollamaBaseUrl === "string" ? parsed.ollamaBaseUrl.trim() : undefined,
       ollamaModel: typeof parsed.ollamaModel === "string" ? parsed.ollamaModel.trim() : undefined,
@@ -73,6 +89,18 @@ async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
   } catch {
     return null;
   }
+}
+
+async function getEffectiveGeminiApiKey(): Promise<{ key: string | null; source: "admin" | "env" | null }> {
+  const persisted = await readPersistedConfig();
+  if (persisted?.geminiApiKey) {
+    return { key: persisted.geminiApiKey, source: "admin" };
+  }
+  const envKey = process.env.GEMINI_API_KEY?.trim();
+  if (envKey) {
+    return { key: envKey, source: "env" };
+  }
+  return { key: null, source: null };
 }
 
 export interface RecognizedMaterialItem {
@@ -134,7 +162,11 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
     rawEnvSetting === "gemini" || rawEnvSetting === "ollama" ? rawEnvSetting : "auto";
 
   const providerSetting: FotoScanProviderSetting = persisted?.providerSetting ?? envSetting;
-  const hasGeminiApiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const adminKey = persisted?.geminiApiKey || null;
+  const envKey = process.env.GEMINI_API_KEY?.trim() || null;
+  const effectiveKey = adminKey || envKey;
+  const hasGeminiApiKey = Boolean(effectiveKey);
+  const geminiKeySource: "admin" | "env" | null = adminKey ? "admin" : envKey ? "env" : null;
 
   const geminiModel =
     persisted?.geminiModel || process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
@@ -174,6 +206,8 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
     availableProviders,
     providerSetting,
     hasGeminiApiKey,
+    geminiKeyMasked: maskApiKey(effectiveKey),
+    geminiKeySource,
     geminiModel,
     ollamaModel,
     ollamaBaseUrl,
@@ -184,7 +218,7 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
 }
 
 /**
- * Liefert den aktuellen Konfigurationsstatus der Foto-Erkennung (ohne API-Keys preiszugeben).
+ * Liefert den aktuellen Konfigurationsstatus der Foto-Erkennung (ohne Klartext-API-Keys preiszugeben).
  */
 export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
   const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
@@ -195,6 +229,8 @@ export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
       availableProviders: [],
       providerSetting: "auto",
       hasGeminiApiKey: false,
+      geminiKeyMasked: null,
+      geminiKeySource: null,
       geminiModel: "gemini-2.5-flash",
       ollamaModel: "qwen2.5vl:3b",
       ollamaBaseUrl: "http://127.0.0.1:11434",
@@ -207,8 +243,8 @@ export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
 }
 
 /**
- * Speichert die Foto-Scan-Auswahl (Gemini vs. Ollama) dauerhaft im Admin-Bereich (.foto-scan-config.json).
- * API-Keys bleiben aus Sicherheitsgründen weiterhin ausschließlich in .env.
+ * Speichert die Foto-Scan-Auswahl inkl. optionalem Gemini API-Key dauerhaft auf dem Server (.foto-scan-config.json, Rechte 0600).
+ * Greift sofort für Monteur, Office & Admin – ohne .env-Bearbeitung und ohne Server-Neustart.
  */
 export async function saveFotoScanAdminConfig(
   input: SaveFotoScanConfigInput
@@ -245,8 +281,25 @@ export async function saveFotoScanAdminConfig(
     return { success: false, error: "Ungültige Ollama-URL (z.B. http://127.0.0.1:11434)." };
   }
 
+  const existing = await readPersistedConfig();
+  const incomingKey = (input.geminiApiKey ?? "").trim();
+  let nextGeminiApiKey: string | undefined = existing?.geminiApiKey;
+  let keyChangeNote = "API-Key unverändert";
+
+  if (input.clearGeminiApiKey) {
+    nextGeminiApiKey = undefined;
+    keyChangeNote = "Admin-API-Key entfernt";
+  } else if (incomingKey) {
+    if (incomingKey.length < 10 || incomingKey.length > 256 || /\s/.test(incomingKey)) {
+      return { success: false, error: "Der eingegebene Gemini API-Key hat ein ungültiges Format." };
+    }
+    nextGeminiApiKey = incomingKey;
+    keyChangeNote = "Gemini API-Key gespeichert";
+  }
+
   const payload: PersistedFotoScanConfig = {
     providerSetting,
+    ...(nextGeminiApiKey ? { geminiApiKey: nextGeminiApiKey } : {}),
     geminiModel,
     ollamaBaseUrl: normalizedOllamaUrl,
     ollamaModel,
@@ -255,20 +308,24 @@ export async function saveFotoScanAdminConfig(
   };
 
   try {
-    await fs.writeFile(CONFIG_FILE_PATH, JSON.stringify(payload, null, 2) + "\n", "utf-8");
+    await fs.writeFile(CONFIG_FILE_PATH, JSON.stringify(payload, null, 2) + "\n", {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    await fs.chmod(CONFIG_FILE_PATH, 0o600).catch(() => {});
 
     const providerLabel =
       providerSetting === "gemini"
         ? `Google Gemini (${geminiModel})`
         : providerSetting === "ollama"
         ? `Lokales Ollama (${ollamaModel})`
-        : "Automatisch (.env)";
+        : "Automatisch";
 
     await logActivity({
       bereich: "ADMIN",
       aktion: "SETTINGS_UPDATE",
       beschreibung: `Foto-Abbuchung KI-Backend auf "${providerLabel}" umgestellt.`,
-      details: `Provider: ${providerSetting} | Gemini: ${geminiModel} | Ollama: ${ollamaModel} (${normalizedOllamaUrl})`,
+      details: `Provider: ${providerSetting} | Gemini: ${geminiModel} (${keyChangeNote}) | Ollama: ${ollamaModel} (${normalizedOllamaUrl})`,
     });
 
     revalidatePath("/admin");
@@ -292,7 +349,7 @@ export async function saveFotoScanAdminConfig(
  */
 export async function testFotoScanProviderConnection(
   provider: FotoScanProvider,
-  overrides?: { geminiModel?: string; ollamaBaseUrl?: string; ollamaModel?: string }
+  overrides?: { geminiApiKey?: string; geminiModel?: string; ollamaBaseUrl?: string; ollamaModel?: string }
 ): Promise<TestFotoScanConnectionResult> {
   const auth = await requireAuth(["ADMIN"]);
   if (!auth.ok) {
@@ -302,11 +359,13 @@ export async function testFotoScanProviderConnection(
   const current = await getResolvedScanConfig();
 
   if (provider === "gemini") {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const typedKey = overrides?.geminiApiKey?.trim() || "";
+    const stored = await getEffectiveGeminiApiKey();
+    const apiKey = typedKey || stored.key;
     if (!apiKey) {
       return {
         success: false,
-        message: "GEMINI_API_KEY ist nicht in .env gesetzt. Bitte auf dem Raspberry Pi in ~/lagerliste/.env eintragen.",
+        message: "Bitte zuerst oben einen Gemini API-Key eintragen (und speichern oder direkt testen).",
       };
     }
 
@@ -320,7 +379,7 @@ export async function testFotoScanProviderConnection(
       );
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
-          return { success: false, message: "GEMINI_API_KEY wurde von Google abgelehnt (401/403)." };
+          return { success: false, message: "Der Gemini API-Key wurde von Google abgelehnt (401/403)." };
         }
         if (res.status === 404) {
           return { success: false, message: `Gemini-Modell "${model}" wurde nicht gefunden.` };
@@ -614,7 +673,7 @@ async function callGeminiVision(
     if (!response.ok) {
       const errBody = await response.text().catch(() => "");
       if (response.status === 401 || response.status === 403) {
-        throw new Error("Gemini API-Key ungültig oder nicht berechtigt (bitte GEMINI_API_KEY in .env prüfen).");
+        throw new Error("Gemini API-Key ungültig oder nicht berechtigt (im Admin unter 'Foto-Scan KI' prüfen).");
       }
       if (response.status === 429) {
         throw new Error("Gemini API-Limit erreicht. Bitte kurz warten oder auf lokales Ollama umschalten.");
@@ -750,7 +809,7 @@ export async function analyzeAuftragszettelFoto(
     if (!config.hasGeminiApiKey) {
       return {
         success: false,
-        error: "Google Gemini ist nicht konfiguriert (GEMINI_API_KEY fehlt in .env).",
+        error: "Google Gemini ist nicht konfiguriert (API-Key bitte im Admin unter 'Foto-Scan KI' hinterlegen).",
       };
     }
     chosenProvider = "gemini";
@@ -765,8 +824,8 @@ export async function analyzeAuftragszettelFoto(
       success: false,
       error:
         config.providerSetting === "gemini" && !config.hasGeminiApiKey
-          ? "Im Admin-Bereich ist Google Gemini gewählt, aber GEMINI_API_KEY fehlt in .env auf dem Server."
-          : "Keine Foto-Erkennung konfiguriert. Der Admin kann unter 'Foto-Scan KI' zwischen Gemini und Ollama wählen.",
+          ? "Im Admin-Bereich ist Google Gemini gewählt, aber es wurde noch kein Gemini API-Key eingetragen."
+          : "Keine Foto-Erkennung konfiguriert. Der Admin kann unter 'Foto-Scan KI' direkt Gemini oder Ollama einrichten.",
     };
   }
 
@@ -809,13 +868,20 @@ export async function analyzeAuftragszettelFoto(
     let modelUsed = "";
 
     if (chosenProvider === "gemini") {
+      const effectiveKey = await getEffectiveGeminiApiKey();
+      if (!effectiveKey.key) {
+        return {
+          success: false,
+          error: "Gemini API-Key fehlt. Bitte im Admin unter 'Foto-Scan KI' eintragen.",
+        };
+      }
       modelUsed = config.geminiModel;
       rawResponseText = await callGeminiVision(
         base64Data,
         mimeType,
         prompt,
         config.geminiModel,
-        process.env.GEMINI_API_KEY!.trim()
+        effectiveKey.key
       );
     } else {
       modelUsed = config.ollamaModel;

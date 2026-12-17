@@ -22,6 +22,10 @@ import {
   PlugZap,
   RefreshCw,
   Clock,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Trash2,
 } from "lucide-react";
 
 interface FotoScanSettingsViewProps {
@@ -35,6 +39,8 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
   const [isLoading, setIsLoading] = useState(true);
 
   const [providerSetting, setProviderSetting] = useState<FotoScanProviderSetting>("auto");
+  const [geminiApiKeyInput, setGeminiApiKeyInput] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
   const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState("http://127.0.0.1:11434");
   const [ollamaModel, setOllamaModel] = useState("qwen2.5vl:3b");
@@ -68,11 +74,13 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
     };
   }, [toast]);
 
-  const handleSave = async () => {
+  const handleSave = async (clearGeminiApiKey = false) => {
     setIsSaving(true);
     try {
       const res = await saveFotoScanAdminConfig({
         providerSetting,
+        geminiApiKey: clearGeminiApiKey ? undefined : geminiApiKeyInput.trim() || undefined,
+        clearGeminiApiKey,
         geminiModel,
         ollamaBaseUrl,
         ollamaModel,
@@ -86,7 +94,13 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
       setGeminiModel(res.config.geminiModel);
       setOllamaBaseUrl(res.config.ollamaBaseUrl);
       setOllamaModel(res.config.ollamaModel);
-      toast("Foto-Scan KI-Einstellung gespeichert und sofort für alle Bereiche aktiv.");
+      setGeminiApiKeyInput("");
+      setShowApiKey(false);
+      toast(
+        clearGeminiApiKey
+          ? "Gespeicherter Gemini API-Key wurde entfernt."
+          : "Einstellung gespeichert – ab sofort ohne Server-Neustart für alle Bereiche aktiv!"
+      );
       onConfigChanged?.();
     } catch {
       toast("Unerwarteter Fehler beim Speichern.", "error");
@@ -99,6 +113,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
     setTestingProvider(provider);
     try {
       const res = await testFotoScanProviderConnection(provider, {
+        geminiApiKey: geminiApiKeyInput.trim() || undefined,
         geminiModel,
         ollamaBaseUrl,
         ollamaModel,
@@ -141,6 +156,14 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
     }
   };
 
+  const hasUnsavedChanges =
+    Boolean(geminiApiKeyInput.trim()) ||
+    (config !== null &&
+      (providerSetting !== config.providerSetting ||
+        geminiModel.trim() !== config.geminiModel ||
+        ollamaBaseUrl.trim().replace(/\/+$/, "") !== config.ollamaBaseUrl ||
+        ollamaModel.trim() !== config.ollamaModel));
+
   if (isLoading) {
     return (
       <div className="p-12 text-center text-zinc-500 bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-200 dark:border-zinc-800">
@@ -164,8 +187,9 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
                 Foto-Abbuchung · KI-Steuerung (Gemini / Ollama)
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Lege hier zentral für <strong>Monteur</strong> und <strong>Office</strong> fest, welches
-                Vision-Backend die zugeschnittene Materialverbrauch-Tabelle auswertet.
+                Alles direkt hier einstellbar – Änderungen werden sofort für <strong>Monteur</strong> und{" "}
+                <strong>Office</strong> übernommen, ohne <code className="font-mono">.env</code> bearbeiten
+                oder den Server neu starten zu müssen.
               </p>
             </div>
           </div>
@@ -194,9 +218,9 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
           <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
           <span>
             Bei beiden Optionen werden Fotos im Browser <strong>vorab auf die Materialtabelle zugeschnitten</strong>,
-            Kundendaten abgeschnitten und <strong>niemals Bilder gespeichert</strong>. Der{" "}
-            <code className="font-mono">GEMINI_API_KEY</code> bleibt aus Sicherheitsgründen ausschließlich in der{" "}
-            <code className="font-mono">.env</code> auf dem Raspberry Pi.
+            Kundendaten abgeschnitten und <strong>niemals Bilder gespeichert</strong>. Der gespeicherte
+            API-Key liegt geschützt auf dem Raspberry Pi (Rechte <code className="font-mono">0600</code>,
+            nicht im Git) und wird niemals im Klartext an den Browser zurückgegeben.
           </span>
         </div>
 
@@ -204,7 +228,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
           <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
             <Clock className="w-3.5 h-3.5" />
             <span>
-              Zuletzt im Admin-Bereich gespeichert am {formatTimestamp(config.updatedAt)}
+              Zuletzt gespeichert am {formatTimestamp(config.updatedAt)}
               {config.updatedBy ? ` von ${config.updatedBy}` : ""}
             </span>
           </div>
@@ -229,12 +253,16 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
             </div>
             <span
               className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                config?.hasGeminiApiKey
+                config?.hasGeminiApiKey || geminiApiKeyInput.trim()
                   ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
                   : "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300"
               }`}
             >
-              {config?.hasGeminiApiKey ? "API-Key vorhanden" : "API-Key fehlt"}
+              {config?.hasGeminiApiKey
+                ? "API-Key gespeichert"
+                : geminiApiKeyInput.trim()
+                ? "Neuer Key bereit"
+                : "API-Key eintragen"}
             </span>
           </div>
           <div>
@@ -275,7 +303,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
           </div>
         </button>
 
-        {/* Option 3: Automatisch (.env) */}
+        {/* Option 3: Automatisch */}
         <button
           type="button"
           onClick={() => setProviderSetting("auto")}
@@ -298,7 +326,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               Automatisch
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Nutzt Gemini sobald <code className="font-mono">GEMINI_API_KEY</code> in <code className="font-mono">.env</code> steht, sonst lokales Ollama.
+              Nutzt automatisch Google Gemini sobald ein API-Key hinterlegt ist, sonst lokales Ollama.
             </p>
           </div>
         </button>
@@ -328,6 +356,62 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
             </button>
           </div>
 
+          {/* Direkte API-Key Eingabe im Admin */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-indigo-500" />
+                Gemini API-Key
+              </label>
+              {config?.geminiKeySource === "admin" && (
+                <button
+                  type="button"
+                  onClick={() => handleSave(true)}
+                  disabled={isSaving}
+                  className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  title="Im Admin gespeicherten API-Key löschen"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Key entfernen
+                </button>
+              )}
+            </div>
+
+            <div className="relative">
+              <input
+                type={showApiKey ? "text" : "password"}
+                value={geminiApiKeyInput}
+                onChange={(e) => setGeminiApiKeyInput(e.target.value)}
+                autoComplete="off"
+                placeholder={
+                  config?.hasGeminiApiKey
+                    ? `Hinterlegt (${config.geminiKeyMasked}) – leer lassen zum Behalten`
+                    : "AIza... hier einfügen und unten speichern"
+                }
+                className="w-full pr-10 px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                aria-label={showApiKey ? "Key verbergen" : "Key anzeigen"}
+              >
+                {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            <p className="text-[11px] text-zinc-500">
+              {config?.hasGeminiApiKey ? (
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  Aktiv: {config.geminiKeyMasked} (
+                  {config.geminiKeySource === "admin" ? "im Admin gespeichert" : "aus .env"})
+                </span>
+              ) : (
+                <span>Kein Key hinterlegt – einfach oben einfügen und auf „Einstellung speichern“ klicken.</span>
+              )}
+            </p>
+          </div>
+
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
               Gemini Modell
@@ -339,18 +423,6 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               placeholder="gemini-2.5-flash"
               className="w-full px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <p className="text-[11px] text-zinc-500">
-              API-Key Status in <code className="font-mono">.env</code>:{" "}
-              {config?.hasGeminiApiKey ? (
-                <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                  GEMINI_API_KEY ist hinterlegt
-                </span>
-              ) : (
-                <span className="font-bold text-amber-700 dark:text-amber-400">
-                  GEMINI_API_KEY fehlt noch in ~/lagerliste/.env
-                </span>
-              )}
-            </p>
           </div>
 
           {geminiTest && (
@@ -464,20 +536,27 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
 
       {/* Speichern-Leiste */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="text-xs text-zinc-600 dark:text-zinc-400">
-          Ausgewählt:{" "}
-          <span className="font-bold text-zinc-900 dark:text-zinc-100">
-            {providerSetting === "gemini"
-              ? `Google Gemini (${geminiModel})`
-              : providerSetting === "ollama"
-              ? `Lokales Ollama (${ollamaModel})`
-              : "Automatisch (Gemini wenn API-Key vorhanden, sonst Ollama)"}
+        <div className="text-xs text-zinc-600 dark:text-zinc-400 flex flex-wrap items-center gap-2">
+          <span>
+            Ausgewählt:{" "}
+            <span className="font-bold text-zinc-900 dark:text-zinc-100">
+              {providerSetting === "gemini"
+                ? `Google Gemini (${geminiModel})`
+                : providerSetting === "ollama"
+                ? `Lokales Ollama (${ollamaModel})`
+                : "Automatisch (Gemini wenn API-Key vorhanden, sonst Ollama)"}
+            </span>
           </span>
+          {hasUnsavedChanges && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+              Ungespeicherte Änderungen
+            </span>
+          )}
         </div>
 
         <button
           type="button"
-          onClick={handleSave}
+          onClick={() => handleSave(false)}
           disabled={isSaving}
           className="min-h-[44px] px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-700 active:bg-violet-800 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
