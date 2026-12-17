@@ -13,6 +13,7 @@ import { MeldungForm } from "./MeldungForm";
 import { WebLinksView } from "./WebLinksView";
 import { MonteurNotizenView } from "./MonteurNotizenView";
 import { QuickErrorReportButton } from "./QuickErrorReportButton";
+import { FotoAbbuchungView } from "./FotoAbbuchungView";
 import {
   Search,
   Filter,
@@ -45,6 +46,7 @@ import {
   Mail,
   FileText,
   MapPin,
+  Camera,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { BestellModal, ModalVarianteTarget } from "./BestellModal";
@@ -96,7 +98,7 @@ export function OfficeView({
   const { toast } = useToast();
   const [materialien, setMaterialien] = useState<MaterialWithVarianten[]>(initialMaterialien);
   const [activeOfficeTab, setActiveOfficeTab] = useState<
-    "tabelle" | "statistik" | "autos" | "rechner" | "meldung" | "links" | "notizen"
+    "tabelle" | "fotoscan" | "statistik" | "autos" | "rechner" | "meldung" | "links" | "notizen"
   >("tabelle");
   const [statistikData, setStatistikData] = useState<LagerStatistikData | null>(initialStatistik || null);
   const [autosData, setAutosData] = useState<AutoItem[]>(initialAutos || []);
@@ -537,9 +539,9 @@ export function OfficeView({
 
   return (
     <div className="space-y-5">
-      {/* Office Ansichten-Umschalter: Tabelle vs Statistik */}
+      {/* Office Ansichten-Umschalter: Tabelle vs Foto-Abbuchung vs Statistik */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-2 sm:p-2.5 rounded-2xl shadow-xs">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveOfficeTab("tabelle")}
@@ -551,6 +553,19 @@ export function OfficeView({
           >
             <TableProperties className="w-4 h-4" />
             <span>📋 Bestandsübersicht (Tabelle)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveOfficeTab("fotoscan")}
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+              activeOfficeTab === "fotoscan"
+                ? "bg-rose-600 text-white shadow-xs"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+          >
+            <Camera className={`w-4 h-4 ${activeOfficeTab === "fotoscan" ? "text-white" : "text-rose-500"}`} />
+            <span>📷 Foto-Abbuchung</span>
           </button>
 
           <button
@@ -665,12 +680,14 @@ export function OfficeView({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
           <QuickErrorReportButton
             bereich="OFFICE"
             punkt={
               activeOfficeTab === "tabelle"
                 ? "Office – Bestandsübersicht"
+                : activeOfficeTab === "fotoscan"
+                ? "Office – Foto-Abbuchung"
                 : activeOfficeTab === "statistik"
                 ? "Office – Statistik"
                 : activeOfficeTab === "autos"
@@ -698,7 +715,15 @@ export function OfficeView({
         </div>
       </div>
 
-      {activeOfficeTab === "notizen" ? (
+      {activeOfficeTab === "fotoscan" ? (
+        <div className="max-w-3xl mx-auto">
+          <FotoAbbuchungView
+            materialien={materialien}
+            bereich="OFFICE"
+            onBooked={handleReload}
+          />
+        </div>
+      ) : activeOfficeTab === "notizen" ? (
         <MonteurNotizenView
           initialNotizen={notizenData}
           currentMonteurName="Office"

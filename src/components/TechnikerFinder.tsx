@@ -42,7 +42,8 @@ import { clearAndBackupAllLogs } from "@/actions/logs";
 import { AutoItem } from "@/actions/autos";
 import { MonteurNotizItem } from "@/actions/notizen";
 import { MonteurNotizenView } from "./MonteurNotizenView";
-import { MessageSquarePlus, FileText } from "lucide-react";
+import { MessageSquarePlus, FileText, Camera } from "lucide-react";
+import { FotoAbbuchungView } from "./FotoAbbuchungView";
 
 interface TechnikerFinderProps {
   materialien: MaterialWithVarianten[];
@@ -89,8 +90,10 @@ export function TechnikerFinder({
     }
   };
 
-  // Aktiver Tab auf Mobile: "buchen" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
-  const [activeMobileView, setActiveMobileView] = useState<"buchen" | "notizen" | "schaden" | "rechner" | "meldung" | "journal">("buchen");
+  // Aktiver Tab auf Mobile: "buchen" | "fotoscan" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
+  const [activeMobileView, setActiveMobileView] = useState<
+    "buchen" | "fotoscan" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
+  >("buchen");
 
   const [selectedMaterialId, setSelectedMaterialId] = useState<number | null>(() => {
     return materialien.length > 0 ? materialien[0].id : null;
@@ -219,6 +222,8 @@ export function TechnikerFinder({
       const activeViewLabel =
         activeMobileView === "buchen"
           ? "Monteur – Material & Buchung"
+          : activeMobileView === "fotoscan"
+          ? "Monteur – Foto-Abbuchung"
           : activeMobileView === "notizen"
           ? "Monteur – Notizen"
           : activeMobileView === "schaden"
@@ -231,9 +236,9 @@ export function TechnikerFinder({
 
       return (
         <div className="w-full max-w-2xl mx-auto space-y-4 pb-16 touch-manipulation">
-          {/* Umschalter für Monteure: Material buchen vs. Notizen vs. Auto-Schaden vs. Maß-Rechner vs. Meldung an Admin vs. Journal */}
+          {/* Umschalter für Monteure: Material buchen vs. Foto-Scan vs. Notizen vs. Auto-Schaden vs. Maß-Rechner vs. Meldung an Admin vs. Journal */}
           <div className="space-y-1.5">
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
             <button
               type="button"
               onClick={() => setActiveMobileView("buchen")}
@@ -245,6 +250,19 @@ export function TechnikerFinder({
             >
               <Package className="w-4 h-4 shrink-0" />
               <span className="truncate">Material</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveMobileView("fotoscan")}
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+                activeMobileView === "fotoscan"
+                  ? "bg-rose-600 text-white shadow-sm"
+                  : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
+              }`}
+            >
+              <Camera className={`w-4 h-4 shrink-0 ${activeMobileView === "fotoscan" ? "text-white" : "text-rose-500"}`} />
+              <span className="truncate">Foto-Scan</span>
             </button>
 
             <button
@@ -334,9 +352,40 @@ export function TechnikerFinder({
             </div>
           </div>
 
+          {/* VIEW: FOTO-ABBUCHUNG (AUFTRAGSZETTEL) */}
+          {activeMobileView === "fotoscan" && (
+            <FotoAbbuchungView
+              materialien={materialien}
+              bereich="MONTEUR"
+              onBooked={onDataChanged}
+            />
+          )}
+
           {/* VIEW 1: MATERIAL BUCHEN */}
           {activeMobileView === "buchen" && (
             <div className="space-y-4">
+                {/* Schnellzugriff auf Foto-Abbuchung */}
+                <button
+                  type="button"
+                  onClick={() => setActiveMobileView("fotoscan")}
+                  className="w-full bg-white dark:bg-zinc-900 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 border border-rose-200 dark:border-rose-900/70 rounded-2xl px-4 py-3 shadow-xs flex items-center justify-between gap-3 text-left transition-colors cursor-pointer touch-manipulation"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                      <Camera className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-zinc-900 dark:text-zinc-100">
+                        Auftragszettel per Foto abbuchen
+                      </div>
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                        Materialtabelle zuschneiden (ohne Kundendaten), prüfen &amp; direkt als Minus buchen
+                      </div>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-rose-500 shrink-0" />
+                </button>
+
                 {/* Schritt 1: Material auswählen */}
                 <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xs">
                   <div className="flex items-center justify-between mb-2.5">
