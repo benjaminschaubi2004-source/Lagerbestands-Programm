@@ -6,8 +6,12 @@ import { requireAuth } from "@/lib/auth";
 import { logActivity } from "@/actions/logs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 
-export type FotoScanProvider = "gemini" | "ollama";
+const execFileAsync = promisify(execFile);
+
+export type FotoScanProvider = "gemini" | "ollama" | "local-ocr";
 export type FotoScanProviderSetting = "auto" | FotoScanProvider;
 
 export interface FotoScanConfigStatus {
@@ -21,6 +25,8 @@ export interface FotoScanConfigStatus {
   geminiModel: string;
   ollamaModel: string;
   ollamaBaseUrl: string;
+  hasLocalOcr: boolean;
+  localOcrLang: string;
   configSource: "admin" | "env";
   updatedAt: string | null;
   updatedBy: string | null;
@@ -33,6 +39,7 @@ export interface SaveFotoScanConfigInput {
   geminiModel?: string;
   ollamaBaseUrl?: string;
   ollamaModel?: string;
+  localOcrLang?: string;
 }
 
 export interface SaveFotoScanConfigResult {
@@ -53,18 +60,28 @@ interface PersistedFotoScanConfig {
   geminiModel?: string;
   ollamaBaseUrl?: string;
   ollamaModel?: string;
+  localOcrLang?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
 
 const CONFIG_FILE_PATH = path.join(process.cwd(), ".foto-scan-config.json");
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_LOCAL_OCR_LANG = "deu";
 const RETIRED_GEMINI_MODELS = new Set(["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]);
 
 function normalizeGeminiModel(model?: string | null): string {
   const trimmed = (model || "").trim();
   if (!trimmed || RETIRED_GEMINI_MODELS.has(trimmed)) {
     return DEFAULT_GEMINI_MODEL;
+  }
+  return trimmed;
+}
+
+function normalizeOcrLang(lang?: string | null): string {
+  const trimmed = (lang || "").trim();
+  if (!trimmed || !/^[a-zA-Z0-9_+-]{2,32}$/.test(trimmed)) {
+    return DEFAULT_LOCAL_OCR_LANG;
   }
   return trimmed;
 }
@@ -76,12 +93,29 @@ function maskApiKey(key: string | null): string | null {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }
 
+async function detectTesseract(): Promise<{ installed: boolean; version: string | null; languages: string[] }> {
+  try {
+    const [{ stdout: verOut }, { stdout: langOut }] = await Promise.all([
+      execFileAsync("tesseract", ["--version"], { timeout: 5_000 }),
+      execFileAsync("tesseract", ["--list-langs"], { timeout: 5_000 }),
+    ]);
+    const versionLine = verOut.split(/\r?\n/)[0]?.trim() || null;
+    const languages = langOut
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.toLowerCase().startsWith("list of available"));
+    return { installed: true, version: versionLine, languages };
+  } catch {
+    return { installed: false, version: null, languages: [] };
+  }
+}
+
 async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
   try {
     const raw = await fs.readFile(CONFIG_FILE_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<PersistedFotoScanConfig>;
     const setting = parsed?.providerSetting;
-    if (setting !== "auto" && setting !== "gemini" && setting !== "ollama") {
+    if (setting !== "auto" && setting !== "gemini" && setting !== "ollama" && setting !== "local-ocr") {
       return null;
     }
     return {
@@ -96,6 +130,10 @@ async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
           : undefined,
       ollamaBaseUrl: typeof parsed.ollamaBaseUrl === "string" ? parsed.ollamaBaseUrl.trim() : undefined,
       ollamaModel: typeof parsed.ollamaModel === "string" ? parsed.ollamaModel.trim() : undefined,
+      localOcrLang:
+        typeof parsed.localOcrLang === "string" && parsed.localOcrLang.trim()
+          ? normalizeOcrLang(parsed.localOcrLang)
+          : undefined,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
       updatedBy: typeof parsed.updatedBy === "string" ? parsed.updatedBy : undefined,
     };
@@ -168,11 +206,13 @@ interface CatalogEntry {
 }
 
 async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
-  const persisted = await readPersistedConfig();
+  const [persisted, tesseractInfo] = await Promise.all([readPersistedConfig(), detectTesseract()]);
 
   const rawEnvSetting = (process.env.FOTO_SCAN_PROVIDER || "auto").trim().toLowerCase();
   const envSetting: FotoScanProviderSetting =
-    rawEnvSetting === "gemini" || rawEnvSetting === "ollama" ? rawEnvSetting : "auto";
+    rawEnvSetting === "gemini" || rawEnvSetting === "ollama" || rawEnvSetting === "local-ocr"
+      ? rawEnvSetting
+      : "auto";
 
   const providerSetting: FotoScanProviderSetting = persisted?.providerSetting ?? envSetting;
   const adminKey = persisted?.geminiApiKey || null;
@@ -189,6 +229,8 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
     process.env.OLLAMA_BASE_URL?.trim() ||
     "http://127.0.0.1:11434"
   ).replace(/\/+$/, "");
+  const localOcrLang = normalizeOcrLang(persisted?.localOcrLang || process.env.LOCAL_OCR_LANG);
+  const hasLocalOcr = tesseractInfo.installed;
 
   const hasOllamaExplicit =
     providerSetting === "ollama" ||
@@ -199,15 +241,20 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
 
   const availableProviders: FotoScanProvider[] = [];
   if (hasGeminiApiKey) availableProviders.push("gemini");
+  if (hasLocalOcr) availableProviders.push("local-ocr");
   if (hasOllamaExplicit) availableProviders.push("ollama");
 
   let activeProvider: FotoScanProvider | null = null;
   if (providerSetting === "gemini") {
     activeProvider = hasGeminiApiKey ? "gemini" : null;
+  } else if (providerSetting === "local-ocr") {
+    activeProvider = "local-ocr";
   } else if (providerSetting === "ollama") {
     activeProvider = "ollama";
   } else if (hasGeminiApiKey) {
     activeProvider = "gemini";
+  } else if (hasLocalOcr) {
+    activeProvider = "local-ocr";
   } else if (hasOllamaExplicit) {
     activeProvider = "ollama";
   }
@@ -223,6 +270,8 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
     geminiModel,
     ollamaModel,
     ollamaBaseUrl,
+    hasLocalOcr,
+    localOcrLang,
     configSource: persisted ? "admin" : "env",
     updatedAt: persisted?.updatedAt ?? null,
     updatedBy: persisted?.updatedBy ?? null,
@@ -246,6 +295,8 @@ export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
       geminiModel: DEFAULT_GEMINI_MODEL,
       ollamaModel: "qwen2.5vl:3b",
       ollamaBaseUrl: "http://127.0.0.1:11434",
+      hasLocalOcr: false,
+      localOcrLang: DEFAULT_LOCAL_OCR_LANG,
       configSource: "env",
       updatedAt: null,
       updatedBy: null,
@@ -267,13 +318,22 @@ export async function saveFotoScanAdminConfig(
   }
 
   const providerSetting = input?.providerSetting;
-  if (providerSetting !== "auto" && providerSetting !== "gemini" && providerSetting !== "ollama") {
-    return { success: false, error: "Ungültiger Provider-Wert. Erlaubt sind Gemini, Ollama oder Automatisch." };
+  if (
+    providerSetting !== "auto" &&
+    providerSetting !== "gemini" &&
+    providerSetting !== "ollama" &&
+    providerSetting !== "local-ocr"
+  ) {
+    return {
+      success: false,
+      error: "Ungültiger Provider-Wert. Erlaubt sind Gemini, Lokal-OCR, Ollama oder Automatisch.",
+    };
   }
 
   const geminiModel = normalizeGeminiModel(input.geminiModel);
   const ollamaModel = (input.ollamaModel ?? "").trim() || "qwen2.5vl:3b";
   const ollamaBaseUrlRaw = (input.ollamaBaseUrl ?? "").trim() || "http://127.0.0.1:11434";
+  const localOcrLang = normalizeOcrLang(input.localOcrLang);
 
   if (!/^[a-zA-Z0-9._:/-]+$/.test(geminiModel) || geminiModel.length > 80) {
     return { success: false, error: "Ungültiger Gemini-Modellname." };
@@ -315,6 +375,7 @@ export async function saveFotoScanAdminConfig(
     geminiModel,
     ollamaBaseUrl: normalizedOllamaUrl,
     ollamaModel,
+    localOcrLang,
     updatedAt: new Date().toISOString(),
     updatedBy: auth.user.name || auth.user.username,
   };
@@ -329,6 +390,8 @@ export async function saveFotoScanAdminConfig(
     const providerLabel =
       providerSetting === "gemini"
         ? `Google Gemini (${geminiModel})`
+        : providerSetting === "local-ocr"
+        ? `Lokal-OCR Tesseract (${localOcrLang})`
         : providerSetting === "ollama"
         ? `Lokales Ollama (${ollamaModel})`
         : "Automatisch";
@@ -337,7 +400,7 @@ export async function saveFotoScanAdminConfig(
       bereich: "ADMIN",
       aktion: "SETTINGS_UPDATE",
       beschreibung: `Foto-Abbuchung KI-Backend auf "${providerLabel}" umgestellt.`,
-      details: `Provider: ${providerSetting} | Gemini: ${geminiModel} (${keyChangeNote}) | Ollama: ${ollamaModel} (${normalizedOllamaUrl})`,
+      details: `Provider: ${providerSetting} | Gemini: ${geminiModel} (${keyChangeNote}) | Lokal-OCR: ${localOcrLang} | Ollama: ${ollamaModel} (${normalizedOllamaUrl})`,
     });
 
     revalidatePath("/admin");
@@ -387,11 +450,17 @@ async function fetchAvailableGeminiModels(apiKey: string, signal: AbortSignal): 
 }
 
 /**
- * Prüft im Admin-Bereich live, ob Gemini API oder lokales Ollama erreichbar ist.
+ * Prüft im Admin-Bereich live, ob Gemini API, Lokal-OCR (Tesseract) oder Ollama einsatzbereit ist.
  */
 export async function testFotoScanProviderConnection(
   provider: FotoScanProvider,
-  overrides?: { geminiApiKey?: string; geminiModel?: string; ollamaBaseUrl?: string; ollamaModel?: string }
+  overrides?: {
+    geminiApiKey?: string;
+    geminiModel?: string;
+    ollamaBaseUrl?: string;
+    ollamaModel?: string;
+    localOcrLang?: string;
+  }
 ): Promise<TestFotoScanConnectionResult> {
   const auth = await requireAuth(["ADMIN"]);
   if (!auth.ok) {
@@ -399,6 +468,38 @@ export async function testFotoScanProviderConnection(
   }
 
   const current = await getResolvedScanConfig();
+
+  if (provider === "local-ocr") {
+    const info = await detectTesseract();
+    if (!info.installed) {
+      return {
+        success: false,
+        message:
+          "Tesseract OCR ist auf dem Pi 5 noch nicht installiert. Einmalig ausführen: sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-deu",
+      };
+    }
+
+    const desiredLangs = normalizeOcrLang(overrides?.localOcrLang || current.localOcrLang).split("+");
+    const missing = desiredLangs.filter((l) => !info.languages.includes(l));
+
+    if (missing.length > 0) {
+      return {
+        success: false,
+        message: `${info.version || "Tesseract"} ist installiert, aber Sprachpaket "${missing.join(
+          ", "
+        )}" fehlt. Installieren mit: sudo apt install -y tesseract-ocr-deu`,
+        installedModels: info.languages,
+      };
+    }
+
+    return {
+      success: true,
+      message: `${info.version || "Tesseract OCR"} ist lokal auf dem Server einsatzbereit (Sprache: ${desiredLangs.join(
+        "+"
+      )}).`,
+      installedModels: info.languages,
+    };
+  }
 
   if (provider === "gemini") {
     const typedKey = overrides?.geminiApiKey?.trim() || "";
@@ -834,6 +935,150 @@ async function callOllamaVision(
   }
 }
 
+function parseLocalOcrLines(rawText: string): Array<{ erkanntText: string; menge: number }> {
+  const headerKeywords = [
+    "materialverbrauch",
+    "einzelpreis",
+    "gesamtpreis",
+    "artikelbezeichnung",
+    "summe",
+    "datum",
+    "monteur",
+    "gesamtzeit",
+    "unterschrift",
+  ];
+
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) =>
+      l
+        .replace(/[|[\]{}]+/g, " ")
+        .replace(/\s{2,}/g, " ")
+        .trim()
+    )
+    .filter((l) => l.length >= 2);
+
+  const results: Array<{ erkanntText: string; menge: number }> = [];
+
+  for (const line of lines) {
+    const lower = line.toLowerCase();
+    // Reine Tabellen-Kopfzeilen oder nur "Menge" überspringen
+    if (lower === "menge" || lower === "stk" || lower === "stk." || lower === "anzahl") continue;
+    if (headerKeywords.some((kw) => lower.includes(kw))) continue;
+    // Zeilen ohne mindestens 2 Buchstaben/Ziffern überspringen
+    if ((line.match(/[a-zA-Z0-9äöüÄÖÜß]/g) || []).length < 2) continue;
+
+    let menge = 1;
+    let textPart = line;
+
+    // 1. Menge am Zeilenende erkennen: z.B. "Motor EBHZ 10NM 2x", "Wago 4er 5 Stk.", "Handsender 3"
+    const endQtyMatch = textPart.match(/(?:^|\s)(\d{1,4})\s*(?:x|×|stk\.?|st\.?|stück|pak\.?|pakete?)?$/i);
+    if (endQtyMatch) {
+      const candidate = Number.parseInt(endQtyMatch[1], 10);
+      const before = textPart.slice(0, endQtyMatch.index).trim();
+      if (before.length >= 2 && Number.isFinite(candidate) && candidate > 0 && candidate <= 9999) {
+        menge = candidate;
+        textPart = before;
+      }
+    } else {
+      // 2. Menge am Zeilenanfang erkennen: z.B. "2x Motor EBHZ 10NM", "3 Stk Wandsender"
+      const startQtyMatch = textPart.match(/^(\d{1,4})\s*(?:x|×|stk\.?|st\.?|stück)\s+(.+)$/i);
+      if (startQtyMatch) {
+        const candidate = Number.parseInt(startQtyMatch[1], 10);
+        const after = startQtyMatch[2].trim();
+        if (after.length >= 2 && Number.isFinite(candidate) && candidate > 0 && candidate <= 9999) {
+          menge = candidate;
+          textPart = after;
+        }
+      }
+    }
+
+    const cleanedText = sanitizeRecognizedText(textPart.replace(/^[-–—•*.,:;]+\s*|\s*[-–—•*.,:;]+$/g, ""));
+    if (cleanedText.length >= 2) {
+      results.push({ erkanntText: cleanedText, menge });
+    }
+  }
+
+  return results;
+}
+
+async function runLocalTesseractOcr(
+  base64Data: string,
+  requestedLang: string
+): Promise<{ text: string; langUsed: string }> {
+  const info = await detectTesseract();
+  if (!info.installed) {
+    throw new Error(
+      "Tesseract OCR ist auf dem Raspberry Pi 5 noch nicht installiert. Einmalig ausführen: sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-deu"
+    );
+  }
+
+  const wanted = normalizeOcrLang(requestedLang)
+    .split("+")
+    .filter((l) => info.languages.includes(l));
+  const langUsed =
+    wanted.length > 0
+      ? wanted.join("+")
+      : info.languages.includes("deu")
+      ? "deu"
+      : info.languages.includes("eng")
+      ? "eng"
+      : "";
+
+  if (!langUsed) {
+    throw new Error(
+      "Kein passendes Tesseract-Sprachpaket gefunden. Auf dem Pi installieren mit: sudo apt install -y tesseract-ocr-deu"
+    );
+  }
+
+  const imageBuffer = Buffer.from(base64Data, "base64");
+
+  return new Promise((resolve, reject) => {
+    const child = spawn("tesseract", ["stdin", "stdout", "-l", langUsed, "--psm", "6"], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        child.kill("SIGKILL");
+        reject(new Error("Zeitüberschreitung bei Lokal-OCR (25s)."));
+      }
+    }, 25_000);
+
+    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      if (!settled) {
+        settled = true;
+        reject(new Error(`Tesseract konnte nicht gestartet werden: ${err.message}`));
+      }
+    });
+
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      if (code !== 0) {
+        const stderrText = Buffer.concat(stderrChunks).toString("utf-8").trim();
+        reject(new Error(`Tesseract OCR Fehler (Code ${code}): ${stderrText.slice(0, 180)}`));
+        return;
+      }
+      const text = Buffer.concat(stdoutChunks).toString("utf-8");
+      resolve({ text, langUsed });
+    });
+
+    child.stdin.on("error", () => {});
+    child.stdin.end(imageBuffer);
+  });
+}
+
 /**
  * Analysiert einen bereits im Browser zugeschnittenen Ausschnitt der Materialverbrauch-Tabelle.
  * DATENSCHUTZ: Das Bild wird ausschließlich im Arbeitsspeicher verarbeitet und NIEMALS gespeichert oder geloggt.
@@ -881,6 +1126,8 @@ export async function analyzeAuftragszettelFoto(
       };
     }
     chosenProvider = "gemini";
+  } else if (effectiveRequest === "local-ocr") {
+    chosenProvider = "local-ocr";
   } else if (effectiveRequest === "ollama") {
     chosenProvider = "ollama";
   } else {
@@ -893,7 +1140,7 @@ export async function analyzeAuftragszettelFoto(
       error:
         config.providerSetting === "gemini" && !config.hasGeminiApiKey
           ? "Im Admin-Bereich ist Google Gemini gewählt, aber es wurde noch kein Gemini API-Key eingetragen."
-          : "Keine Foto-Erkennung konfiguriert. Der Admin kann unter 'Foto-Scan KI' direkt Gemini oder Ollama einrichten.",
+          : "Keine Foto-Erkennung konfiguriert. Der Admin kann unter 'Foto-Scan KI' Gemini, Lokal-OCR oder Ollama auswählen.",
     };
   }
 
@@ -933,8 +1180,20 @@ export async function analyzeAuftragszettelFoto(
 
     let rawResponseText = "";
     let modelUsed = "";
+    let directOcrEntries: Array<Record<string, unknown>> | null = null;
 
-    if (chosenProvider === "gemini") {
+    if (chosenProvider === "local-ocr") {
+      const { text, langUsed } = await runLocalTesseractOcr(base64Data, config.localOcrLang);
+      modelUsed = `Tesseract (${langUsed})`;
+      const parsedLines = parseLocalOcrLines(text);
+      directOcrEntries = parsedLines.map((line) => ({
+        erkanntText: line.erkanntText,
+        menge: line.menge,
+        varianteId: null,
+        sicherheit: "mittel",
+        hinweis: "Per Lokal-OCR (Pi 5) gelesen – bitte prüfen",
+      }));
+    } else if (chosenProvider === "gemini") {
       const effectiveKey = await getEffectiveGeminiApiKey();
       if (!effectiveKey.key) {
         return {
@@ -964,18 +1223,19 @@ export async function analyzeAuftragszettelFoto(
       );
     }
 
-    const parsed = extractJsonObject(rawResponseText);
-    const rawList: Array<Record<string, unknown>> =
-      typeof parsed === "object" &&
-      parsed !== null &&
-      "positionen" in parsed &&
-      Array.isArray((parsed as { positionen?: unknown }).positionen)
-        ? ((parsed as { positionen: unknown[] }).positionen.filter(
-            (e): e is Record<string, unknown> => typeof e === "object" && e !== null
-          ))
-        : Array.isArray(parsed)
-        ? parsed.filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
-        : [];
+    const parsed = directOcrEntries ? null : extractJsonObject(rawResponseText);
+    const rawList: Array<Record<string, unknown>> = directOcrEntries
+      ? directOcrEntries
+      : typeof parsed === "object" &&
+        parsed !== null &&
+        "positionen" in parsed &&
+        Array.isArray((parsed as { positionen?: unknown }).positionen)
+      ? (parsed as { positionen: unknown[] }).positionen.filter(
+          (e): e is Record<string, unknown> => typeof e === "object" && e !== null
+        )
+      : Array.isArray(parsed)
+      ? parsed.filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
+      : [];
 
     const items: RecognizedMaterialItem[] = [];
 

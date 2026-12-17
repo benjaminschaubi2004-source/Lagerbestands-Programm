@@ -6,6 +6,7 @@ import {
   saveFotoScanAdminConfig,
   testFotoScanProviderConnection,
   type FotoScanConfigStatus,
+  type FotoScanProvider,
   type FotoScanProviderSetting,
   type TestFotoScanConnectionResult,
 } from "@/actions/foto-abbuchung";
@@ -26,6 +27,7 @@ import {
   Eye,
   EyeOff,
   Trash2,
+  ScanText,
 } from "lucide-react";
 
 interface FotoScanSettingsViewProps {
@@ -42,12 +44,14 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
   const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
+  const [localOcrLang, setLocalOcrLang] = useState("deu");
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState("http://127.0.0.1:11434");
   const [ollamaModel, setOllamaModel] = useState("qwen2.5vl:3b");
 
   const [isSaving, setIsSaving] = useState(false);
-  const [testingProvider, setTestingProvider] = useState<"gemini" | "ollama" | null>(null);
+  const [testingProvider, setTestingProvider] = useState<FotoScanProvider | null>(null);
   const [geminiTest, setGeminiTest] = useState<TestFotoScanConnectionResult | null>(null);
+  const [localOcrTest, setLocalOcrTest] = useState<TestFotoScanConnectionResult | null>(null);
   const [ollamaTest, setOllamaTest] = useState<TestFotoScanConnectionResult | null>(null);
 
   useEffect(() => {
@@ -58,6 +62,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
         setConfig(status);
         setProviderSetting(status.providerSetting);
         setGeminiModel(status.geminiModel);
+        setLocalOcrLang(status.localOcrLang);
         setOllamaBaseUrl(status.ollamaBaseUrl);
         setOllamaModel(status.ollamaModel);
       })
@@ -82,6 +87,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
         geminiApiKey: clearGeminiApiKey ? undefined : geminiApiKeyInput.trim() || undefined,
         clearGeminiApiKey,
         geminiModel,
+        localOcrLang,
         ollamaBaseUrl,
         ollamaModel,
       });
@@ -92,6 +98,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
       setConfig(res.config);
       setProviderSetting(res.config.providerSetting);
       setGeminiModel(res.config.geminiModel);
+      setLocalOcrLang(res.config.localOcrLang);
       setOllamaBaseUrl(res.config.ollamaBaseUrl);
       setOllamaModel(res.config.ollamaModel);
       setGeminiApiKeyInput("");
@@ -109,17 +116,20 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
     }
   };
 
-  const handleTest = async (provider: "gemini" | "ollama") => {
+  const handleTest = async (provider: FotoScanProvider) => {
     setTestingProvider(provider);
     try {
       const res = await testFotoScanProviderConnection(provider, {
         geminiApiKey: geminiApiKeyInput.trim() || undefined,
         geminiModel,
+        localOcrLang,
         ollamaBaseUrl,
         ollamaModel,
       });
       if (provider === "gemini") {
         setGeminiTest(res);
+      } else if (provider === "local-ocr") {
+        setLocalOcrTest(res);
       } else {
         setOllamaTest(res);
       }
@@ -134,6 +144,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
         message: "Verbindungstest fehlgeschlagen.",
       };
       if (provider === "gemini") setGeminiTest(fallback);
+      else if (provider === "local-ocr") setLocalOcrTest(fallback);
       else setOllamaTest(fallback);
       toast(fallback.message, "error");
     } finally {
@@ -161,6 +172,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
     (config !== null &&
       (providerSetting !== config.providerSetting ||
         geminiModel.trim() !== config.geminiModel ||
+        localOcrLang.trim() !== config.localOcrLang ||
         ollamaBaseUrl.trim().replace(/\/+$/, "") !== config.ollamaBaseUrl ||
         ollamaModel.trim() !== config.ollamaModel));
 
@@ -174,7 +186,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
+    <div className="max-w-5xl mx-auto space-y-5">
       {/* Header */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-5 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -184,7 +196,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
             </div>
             <div>
               <h2 className="text-lg font-extrabold text-zinc-900 dark:text-zinc-100">
-                Foto-Abbuchung · KI-Steuerung (Gemini / Ollama)
+                Foto-Abbuchung · Erkennung steuern (Lokal-OCR / Gemini / Ollama)
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Alles direkt hier einstellbar – Änderungen werden sofort für <strong>Monteur</strong> und{" "}
@@ -195,7 +207,12 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {config?.activeProvider === "gemini" ? (
+            {config?.activeProvider === "local-ocr" ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-50 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
+                <ScanText className="w-3.5 h-3.5" />
+                Aktiv: Lokal-OCR (Pi 5)
+              </span>
+            ) : config?.activeProvider === "gemini" ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                 <Sparkles className="w-3.5 h-3.5" />
                 Aktiv: Google Gemini
@@ -203,7 +220,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
             ) : config?.activeProvider === "ollama" ? (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                 <Server className="w-3.5 h-3.5" />
-                Aktiv: Ollama (lokal)
+                Aktiv: Ollama
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
@@ -217,10 +234,9 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
         <div className="flex items-start gap-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/70 px-3.5 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
           <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
           <span>
-            Bei beiden Optionen werden Fotos im Browser <strong>vorab auf die Materialtabelle zugeschnitten</strong>,
-            Kundendaten abgeschnitten und <strong>niemals Bilder gespeichert</strong>. Der gespeicherte
-            API-Key liegt geschützt auf dem Raspberry Pi (Rechte <code className="font-mono">0600</code>,
-            nicht im Git) und wird niemals im Klartext an den Browser zurückgegeben.
+            Bei allen Optionen werden Fotos im Browser <strong>vorab auf die Materialtabelle zugeschnitten</strong>,
+            Kundendaten abgeschnitten und <strong>niemals Bilder gespeichert</strong> (auch Lokal-OCR arbeitet rein
+            im Arbeitsspeicher über <code className="font-mono">stdin → stdout</code> ohne temporäre Dateien).
           </span>
         </div>
 
@@ -235,9 +251,43 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
         )}
       </div>
 
-      {/* Provider-Auswahlkarten */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {/* Option 1: Gemini */}
+      {/* Provider-Auswahlkarten (4 Optionen) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Option 1: Lokal-OCR direkt auf Pi 5 */}
+        <button
+          type="button"
+          onClick={() => setProviderSetting("local-ocr")}
+          className={`text-left rounded-2xl border-2 p-4 transition-all cursor-pointer space-y-2 ${
+            providerSetting === "local-ocr"
+              ? "border-sky-600 bg-sky-50/60 dark:bg-sky-950/35 shadow-sm"
+              : "border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-sky-300 dark:hover:border-sky-700"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center">
+              <ScanText className="w-4 h-4" />
+            </div>
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                config?.hasLocalOcr
+                  ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                  : "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300"
+              }`}
+            >
+              {config?.hasLocalOcr ? "Installiert" : "apt install nötig"}
+            </span>
+          </div>
+          <div>
+            <div className="font-extrabold text-sm text-zinc-900 dark:text-zinc-100">
+              Lokal-OCR (Pi 5)
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+              100 % offline &amp; blitzschnell (1–2 Sek.) direkt auf dem Pi 5 via Tesseract. Ideal für Druck- &amp; Blockschrift.
+            </p>
+          </div>
+        </button>
+
+        {/* Option 2: Google Gemini Vision */}
         <button
           type="button"
           onClick={() => setProviderSetting("gemini")}
@@ -259,7 +309,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               }`}
             >
               {config?.hasGeminiApiKey
-                ? "API-Key gespeichert"
+                ? "API-Key aktiv"
                 : geminiApiKeyInput.trim()
                 ? "Neuer Key bereit"
                 : "API-Key eintragen"}
@@ -270,12 +320,12 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               Google Gemini Vision
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Sehr hohe Handschrift-Erkennung in 1–3 Sek., keine CPU-/RAM-Last auf dem Raspberry Pi 5.
+              Beste Handschrift-Erkennung in 1–3 Sek., keine Last auf dem Pi 5. Nur zugeschnittene Tabelle.
             </p>
           </div>
         </button>
 
-        {/* Option 2: Lokales Ollama */}
+        {/* Option 3: Lokales Ollama */}
         <button
           type="button"
           onClick={() => setProviderSetting("ollama")}
@@ -290,20 +340,20 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               <Server className="w-4 h-4" />
             </div>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-              100 % Lokal (Pi 5)
+              LAN / PC-GPU
             </span>
           </div>
           <div>
             <div className="font-extrabold text-sm text-zinc-900 dark:text-zinc-100">
-              Ollama (Lokal auf Pi 5)
+              Ollama (Vision-KI)
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Kein Cloud-Aufruf – alles bleibt im lokalen Netzwerk. Benötigt Ollama + Vision-Modell auf dem Pi.
+              100 % lokal über Ollama (empfohlen auf einem schnellen PC im LAN statt Pi-5-CPU).
             </p>
           </div>
         </button>
 
-        {/* Option 3: Automatisch */}
+        {/* Option 4: Automatisch */}
         <button
           type="button"
           onClick={() => setProviderSetting("auto")}
@@ -326,20 +376,93 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               Automatisch
             </div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Nutzt automatisch Google Gemini sobald ein API-Key hinterlegt ist, sonst lokales Ollama.
+              Nutzt Gemini (wenn API-Key vorhanden), sonst Lokal-OCR (Pi 5), sonst Ollama.
             </p>
           </div>
         </button>
       </div>
 
-      {/* Detail-Konfiguration & Live-Verbindungstests */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Gemini Details */}
+      {/* Detail-Konfiguration & Live-Verbindungstests (3 Karten) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Karte 1: Lokal-OCR (Tesseract auf Pi 5) */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+              <ScanText className="w-4 h-4 text-sky-600" />
+              Lokal-OCR (Pi 5)
+            </h3>
+            <button
+              type="button"
+              onClick={() => handleTest("local-ocr")}
+              disabled={testingProvider !== null}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {testingProvider === "local-ocr" ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <PlugZap className="w-3.5 h-3.5" />
+              )}
+              Prüfen
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+              OCR-Sprachpaket
+            </label>
+            <select
+              value={localOcrLang}
+              onChange={(e) => setLocalOcrLang(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+            >
+              <option value="deu">deu (Deutsch – empfohlen)</option>
+              <option value="deu+eng">deu+eng (Deutsch + Englisch)</option>
+              <option value="eng">eng (Englisch)</option>
+            </select>
+            <p className="text-[11px] text-zinc-500">
+              Einmalige Installation auf dem Pi 5:
+              <br />
+              <code className="font-mono text-[10px] bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded inline-block mt-1">
+                sudo apt install -y tesseract-ocr tesseract-ocr-deu
+              </code>
+            </p>
+            <p className="text-[11px] text-zinc-500">
+              Hinweis: Sehr schnell (~1 Sek.) bei gedruckten Zetteln &amp; Blockschrift; bei verbundener Schreibschrift
+              ergeben sich ggf. Entwürfe zum Nachkorrigieren.
+            </p>
+          </div>
+
+          {localOcrTest && (
+            <div
+              className={`rounded-xl p-2.5 text-xs space-y-1.5 border ${
+                localOcrTest.success
+                  ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
+                  : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {localOcrTest.success ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                )}
+                <span>{localOcrTest.message}</span>
+              </div>
+              {localOcrTest.installedModels && localOcrTest.installedModels.length > 0 && (
+                <div className="text-[11px] opacity-85 pt-1 border-t border-black/10 dark:border-white/10">
+                  Installierte Sprachen: <span className="font-mono">{localOcrTest.installedModels.join(", ")}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Karte 2: Google Gemini */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-indigo-600" />
-              Google Gemini Einstellungen
+              Google Gemini
             </h3>
             <button
               type="button"
@@ -352,11 +475,10 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               ) : (
                 <PlugZap className="w-3.5 h-3.5" />
               )}
-              Verbindung testen
+              Testen
             </button>
           </div>
 
-          {/* Direkte API-Key Eingabe im Admin */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
@@ -372,7 +494,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
                   title="Im Admin gespeicherten API-Key löschen"
                 >
                   <Trash2 className="w-3 h-3" />
-                  Key entfernen
+                  Entfernen
                 </button>
               )}
             </div>
@@ -385,8 +507,8 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
                 autoComplete="off"
                 placeholder={
                   config?.hasGeminiApiKey
-                    ? `Hinterlegt (${config.geminiKeyMasked}) – leer lassen zum Behalten`
-                    : "AIza... hier einfügen und unten speichern"
+                    ? `Aktiv (${config.geminiKeyMasked}) – leer = behalten`
+                    : "AIza... hier einfügen"
                 }
                 className="w-full pr-10 px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
@@ -407,7 +529,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
                   {config.geminiKeySource === "admin" ? "im Admin gespeichert" : "aus .env"})
                 </span>
               ) : (
-                <span>Kein Key hinterlegt – einfach oben einfügen und auf „Einstellung speichern“ klicken.</span>
+                <span>Key oben einfügen &amp; unten speichern.</span>
               )}
             </p>
           </div>
@@ -444,9 +566,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
 
               {geminiTest.installedModels && geminiTest.installedModels.length > 0 && (
                 <div className="pt-1 border-t border-black/10 dark:border-white/10">
-                  <div className="text-[11px] font-semibold mb-1">
-                    Für deinen API-Key verfügbare Gemini-Modelle (zum Übernehmen klicken):
-                  </div>
+                  <div className="text-[11px] font-semibold mb-1">Verfügbare Modelle (klicken):</div>
                   <div className="flex flex-wrap gap-1.5">
                     {geminiTest.installedModels.map((m) => (
                       <button
@@ -465,12 +585,12 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
           )}
         </div>
 
-        {/* Ollama Details */}
+        {/* Karte 3: Ollama */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-bold text-sm text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
               <Server className="w-4 h-4 text-emerald-600" />
-              Ollama Einstellungen (Pi 5)
+              Ollama (LAN / Pi)
             </h3>
             <button
               type="button"
@@ -483,7 +603,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               ) : (
                 <PlugZap className="w-3.5 h-3.5" />
               )}
-              Verbindung testen
+              Testen
             </button>
           </div>
 
@@ -534,9 +654,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
 
               {ollamaTest.installedModels && ollamaTest.installedModels.length > 0 && (
                 <div className="pt-1 border-t border-black/10 dark:border-white/10">
-                  <div className="text-[11px] font-semibold mb-1">
-                    Auf dem Pi installierte Modelle (zum Übernehmen klicken):
-                  </div>
+                  <div className="text-[11px] font-semibold mb-1">Installierte Modelle (klicken):</div>
                   <div className="flex flex-wrap gap-1.5">
                     {ollamaTest.installedModels.map((m) => (
                       <button
@@ -562,11 +680,13 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
           <span>
             Ausgewählt:{" "}
             <span className="font-bold text-zinc-900 dark:text-zinc-100">
-              {providerSetting === "gemini"
+              {providerSetting === "local-ocr"
+                ? `Lokal-OCR Tesseract auf Pi 5 (${localOcrLang})`
+                : providerSetting === "gemini"
                 ? `Google Gemini (${geminiModel})`
                 : providerSetting === "ollama"
                 ? `Lokales Ollama (${ollamaModel})`
-                : "Automatisch (Gemini wenn API-Key vorhanden, sonst Ollama)"}
+                : "Automatisch (Gemini → Lokal-OCR → Ollama)"}
             </span>
           </span>
           {hasUnsavedChanges && (
