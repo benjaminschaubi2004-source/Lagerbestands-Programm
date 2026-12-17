@@ -4,7 +4,14 @@ import { db, getDbPool } from "@/lib/db";
 import { getCurrentUser, requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
-import { sendAdminMeldungEmailOnce } from "@/lib/admin-mail";
+import {
+  sendAdminMeldungEmailOnce,
+  getAdminMailSettingsPublic,
+  saveAdminMailSettings,
+  sendAdminTestEmail,
+  AdminMailSettingsPublic,
+  SaveAdminMailSettingsInput,
+} from "@/lib/admin-mail";
 
 export interface MeldungItem {
   id: number;
@@ -397,3 +404,57 @@ export async function deleteMeldung(id: number): Promise<{ success: boolean; err
     return { success: false, error: error.message || "Fehler beim Löschen der Meldung." };
   }
 }
+
+/**
+ * Aktuellen Status & Einstellungen für Admin-E-Mail-Benachrichtigungen laden (nur Admin)
+ */
+export async function getAdminMailConfig(): Promise<AdminMailSettingsPublic | null> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) return null;
+  return getAdminMailSettingsPublic();
+}
+
+/**
+ * SMTP-Einstellungen für Admin-Benachrichtigungen speichern (nur Admin, sofort aktiv ohne .env-Edit)
+ */
+export async function updateAdminMailConfig(
+  input: SaveAdminMailSettingsInput
+): Promise<{ success: boolean; config?: AdminMailSettingsPublic; error?: string }> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
+  try {
+    const config = await saveAdminMailSettings(input);
+    await logActivity({
+      bereich: "ADMIN",
+      aktion: "MAIL_CONFIG_UPDATE",
+      beschreibung: `Admin-E-Mail-Benachrichtigung konfiguriert (Empfänger: ${config.to}, Host: ${config.host}:${config.port}).`,
+    });
+    revalidatePath("/admin");
+    return { success: true, config };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "Konnte E-Mail-Einstellungen nicht speichern.";
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Sendet eine sofortige Test-E-Mail an die hinterlegte Admin-Adresse (nur Admin)
+ */
+export async function testAdminMailConfig(): Promise<{
+  success: boolean;
+  message: string;
+  config?: AdminMailSettingsPublic;
+}> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, message: auth.error || "Keine Berechtigung." };
+  }
+
+  const result = await sendAdminTestEmail();
+  const config = await getAdminMailSettingsPublic();
+  return { ...result, config };
+}
+

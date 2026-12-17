@@ -69,7 +69,8 @@ network-notify.log
 # local admin foto-scan runtime config
 .foto-scan-config.json
 
-# local admin meldung mail deduplication state
+# local admin meldung mail config & deduplication state
+.admin-mail-config.json
 .meldung-mail-sent.json
 
 

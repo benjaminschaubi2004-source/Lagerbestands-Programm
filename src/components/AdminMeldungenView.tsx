@@ -6,7 +6,11 @@ import {
   getMeldungen,
   updateMeldungStatus,
   deleteMeldung,
+  getAdminMailConfig,
+  updateAdminMailConfig,
+  testAdminMailConfig,
 } from "@/actions/meldungen";
+import type { AdminMailSettingsPublic } from "@/lib/admin-mail";
 import {
   Lightbulb,
   AlertTriangle,
@@ -27,6 +31,9 @@ import {
   ShieldCheck,
   Building2,
   Wrench,
+  Mail,
+  Settings2,
+  Loader2,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { ConfirmModal } from "./ConfirmModal";
@@ -43,6 +50,18 @@ export function AdminMeldungenView({
   const { toast } = useToast();
   const [meldungen, setMeldungen] = useState<MeldungItem[]>(initialMeldungen);
   const [isPending, startTransition] = useTransition();
+
+  // Admin E-Mail-Benachrichtigung Status & Konfiguration
+  const [mailConfig, setMailConfig] = useState<AdminMailSettingsPublic | null>(null);
+  const [isMailFormOpen, setIsMailFormOpen] = useState(false);
+  const [mailTo, setMailTo] = useState("adresseneingang@gmail.com");
+  const [mailUser, setMailUser] = useState("");
+  const [mailPass, setMailPass] = useState("");
+  const [mailHost, setMailHost] = useState("smtp.gmail.com");
+  const [mailPort, setMailPort] = useState("465");
+  const [isSavingMail, setIsSavingMail] = useState(false);
+  const [isTestingMail, setIsTestingMail] = useState(false);
+  const [mailTestFeedback, setMailTestFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Filter
   const [searchTerm, setSearchTerm] = useState("");
@@ -63,11 +82,76 @@ export function AdminMeldungenView({
     setMeldungen(initialMeldungen);
   }, [initialMeldungen]);
 
+  // E-Mail-Konfiguration beim Öffnen laden
+  React.useEffect(() => {
+    let active = true;
+    getAdminMailConfig()
+      .then((cfg) => {
+        if (!active || !cfg) return;
+        setMailConfig(cfg);
+        setMailTo(cfg.to || "adresseneingang@gmail.com");
+        setMailUser(cfg.user || "");
+        setMailHost(cfg.host || "smtp.gmail.com");
+        setMailPort(String(cfg.port || 465));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleSaveMailConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingMail(true);
+    setMailTestFeedback(null);
+    try {
+      const portNum = Number(mailPort) || 465;
+      const res = await updateAdminMailConfig({
+        to: mailTo.trim() || "adresseneingang@gmail.com",
+        user: mailUser.trim(),
+        pass: mailPass.trim() || undefined,
+        host: mailHost.trim() || "smtp.gmail.com",
+        port: portNum,
+        secure: portNum === 465,
+      });
+      if (res.success && res.config) {
+        setMailConfig(res.config);
+        setMailPass("");
+        toast("E-Mail-Einstellungen gespeichert und sofort aktiv!");
+        setIsMailFormOpen(false);
+      } else {
+        toast(res.error || "Fehler beim Speichern.", "error");
+      }
+    } catch {
+      toast("Fehler beim Speichern der E-Mail-Einstellungen.", "error");
+    } finally {
+      setIsSavingMail(false);
+    }
+  };
+
+  const handleTestMail = async () => {
+    setIsTestingMail(true);
+    setMailTestFeedback(null);
+    try {
+      const res = await testAdminMailConfig();
+      if (res.config) setMailConfig(res.config);
+      setMailTestFeedback({ ok: res.success, text: res.message });
+      toast(res.message, res.success ? "success" : "error");
+    } catch {
+      const text = "Fehler beim Senden der Test-E-Mail.";
+      setMailTestFeedback({ ok: false, text });
+      toast(text, "error");
+    } finally {
+      setIsTestingMail(false);
+    }
+  };
+
   const handleReload = () => {
     startTransition(async () => {
       try {
-        const fresh = await getMeldungen();
+        const [fresh, freshMail] = await Promise.all([getMeldungen(), getAdminMailConfig()]);
         setMeldungen(fresh);
+        if (freshMail) setMailConfig(freshMail);
         if (onChanged) onChanged();
         toast("Meldungen aktualisiert.");
       } catch {
@@ -179,6 +263,169 @@ export function AdminMeldungenView({
 
   return (
     <div className="space-y-5">
+      {/* Admin E-Mail-Benachrichtigung Status & Direkt-Konfiguration */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 flex items-center justify-center shrink-0 mt-0.5">
+              <Mail className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+                  E-Mail-Benachrichtigung an {mailConfig?.to || "adresseneingang@gmail.com"}
+                </h3>
+                {mailConfig && (
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                      mailConfig.isConfigured
+                        ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
+                        : "bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300"
+                    }`}
+                  >
+                    {mailConfig.isConfigured
+                      ? `Aktiv (${mailConfig.source === "admin-ui" ? "Admin-Einstellung" : ".env"})`
+                      : "SMTP nicht eingerichtet"}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Sendet pro neuer Meldung oder gemeldetem Problem genau einmal eine E-Mail.
+                {mailConfig?.lastSuccessAt && (
+                  <span className="ml-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                    Letzter Versand: {new Date(mailConfig.lastSuccessAt).toLocaleString("de-DE")}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <button
+              type="button"
+              onClick={handleTestMail}
+              disabled={isTestingMail}
+              className="px-3 py-1.5 text-xs font-bold rounded-xl bg-violet-600 hover:bg-violet-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {isTestingMail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>Test-E-Mail senden</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsMailFormOpen((v) => !v)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              <span>{isMailFormOpen ? "Schließen" : "SMTP einrichten"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Letzter Fehler oder Test-Feedback sichtbar anzeigen */}
+        {mailTestFeedback && (
+          <div
+            className={`text-xs rounded-xl px-3 py-2 border ${
+              mailTestFeedback.ok
+                ? "bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200"
+                : "bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200"
+            }`}
+          >
+            {mailTestFeedback.text}
+          </div>
+        )}
+        {!mailTestFeedback && mailConfig?.lastError && (
+          <div className="text-xs rounded-xl px-3 py-2 border bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200">
+            <strong>Letzter Versandfehler:</strong> {mailConfig.lastError}
+          </div>
+        )}
+
+        {/* Inline-Formular zum direkten Hinterlegen von Gmail / SMTP ohne .env */}
+        {isMailFormOpen && (
+          <form
+            onSubmit={handleSaveMailConfig}
+            className="pt-3 border-t border-zinc-100 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                Empfänger-E-Mail
+              </label>
+              <input
+                type="email"
+                required
+                value={mailTo}
+                onChange={(e) => setMailTo(e.target.value)}
+                placeholder="adresseneingang@gmail.com"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                Absender-Gmail / SMTP-User
+              </label>
+              <input
+                type="text"
+                required
+                value={mailUser}
+                onChange={(e) => setMailUser(e.target.value)}
+                placeholder="deine.adresse@gmail.com"
+                className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                Google App-Passwort {mailConfig?.hasPassword ? "(gespeichert)" : ""}
+              </label>
+              <input
+                type="password"
+                value={mailPass}
+                onChange={(e) => setMailPass(e.target.value)}
+                placeholder={mailConfig?.hasPassword ? "Leer lassen zum Behalten" : "16-stelliges App-Passwort"}
+                className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                  SMTP-Host
+                </label>
+                <input
+                  type="text"
+                  value={mailHost}
+                  onChange={(e) => setMailHost(e.target.value)}
+                  placeholder="smtp.gmail.com"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Port
+                </label>
+                <input
+                  type="number"
+                  value={mailPort}
+                  onChange={(e) => setMailPort(e.target.value)}
+                  placeholder="465"
+                  className="w-full px-2.5 py-2 text-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                disabled={isSavingMail}
+                className="w-full px-3 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isSavingMail ? "Speichert..." : "Speichern"}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
       {/* KPI Kacheln */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <button
