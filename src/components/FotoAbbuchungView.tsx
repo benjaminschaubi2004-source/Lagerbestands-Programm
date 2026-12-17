@@ -7,7 +7,6 @@ import {
   bookFotoAusgabeBatch,
   getFotoScanConfigStatus,
   type FotoScanConfigStatus,
-  type FotoScanProviderSetting,
   type BatchAusgabeResult,
 } from "@/actions/foto-abbuchung";
 import { useToast } from "./Toast";
@@ -89,9 +88,8 @@ export function FotoAbbuchungView({
 }: FotoAbbuchungViewProps) {
   const { toast } = useToast();
 
-  // Provider-Konfiguration vom Server laden
+  // Provider-Konfiguration vom Server laden (zentral im Admin-Bereich steuerbar)
   const [configStatus, setConfigStatus] = useState<FotoScanConfigStatus | null>(null);
-  const [selectedProvider, setSelectedProvider] = useState<FotoScanProviderSetting>("auto");
   const [showConfigHelp, setShowConfigHelp] = useState(false);
 
   // Bild-State (bleibt strikt im Browser-RAM, nie auf Disk/DB)
@@ -160,9 +158,6 @@ export function FotoAbbuchungView({
       .then((status) => {
         if (!active) return;
         setConfigStatus(status);
-        if (status.activeProvider) {
-          setSelectedProvider(status.activeProvider);
-        }
       })
       .catch(() => {});
     return () => {
@@ -468,7 +463,7 @@ export function FotoAbbuchungView({
     setBookingError(null);
 
     try {
-      const res = await analyzeAuftragszettelFoto(finalCropped, selectedProvider);
+      const res = await analyzeAuftragszettelFoto(finalCropped);
       if (!res.success) {
         setAnalyzeError(res.error || "Erkennung fehlgeschlagen.");
         toast(res.error || "Erkennung fehlgeschlagen.", "error");
@@ -646,34 +641,9 @@ export function FotoAbbuchungView({
             </div>
           </div>
 
-          {/* Aktives Erkennungs-Backend & optionaler Umschalter */}
+          {/* Aktives Erkennungs-Backend (zentral vom Admin gesteuert) */}
           <div className="flex flex-wrap items-center gap-2">
-            {configStatus && configStatus.availableProviders.length > 1 ? (
-              <div className="inline-flex items-center rounded-xl bg-zinc-100 dark:bg-zinc-800 p-1 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setSelectedProvider("gemini")}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    selectedProvider === "gemini"
-                      ? "bg-indigo-600 text-white shadow-2xs"
-                      : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
-                  }`}
-                >
-                  Gemini Vision
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedProvider("ollama")}
-                  className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                    selectedProvider === "ollama"
-                      ? "bg-emerald-600 text-white shadow-2xs"
-                      : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200"
-                  }`}
-                >
-                  Ollama (Pi 5 lokal)
-                </button>
-              </div>
-            ) : configStatus?.activeProvider === "gemini" ? (
+            {configStatus?.activeProvider === "gemini" ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                 <Sparkles className="w-3.5 h-3.5" />
                 Gemini Vision aktiv
@@ -690,7 +660,7 @@ export function FotoAbbuchungView({
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 cursor-pointer"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
-                KI-Backend einrichten
+                Im Admin unter „Foto-Scan KI“ einrichten
               </button>
             ) : null}
 

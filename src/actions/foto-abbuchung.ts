@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { revalidatePath } from "next/cache";
 import { requireAuth } from "@/lib/auth";
 import { logActivity } from "@/actions/logs";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 export type FotoScanProvider = "gemini" | "ollama";
 export type FotoScanProviderSetting = "auto" | FotoScanProvider;
@@ -13,9 +15,64 @@ export interface FotoScanConfigStatus {
   activeProvider: FotoScanProvider | null;
   availableProviders: FotoScanProvider[];
   providerSetting: FotoScanProviderSetting;
+  hasGeminiApiKey: boolean;
   geminiModel: string;
   ollamaModel: string;
   ollamaBaseUrl: string;
+  configSource: "admin" | "env";
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export interface SaveFotoScanConfigInput {
+  providerSetting: FotoScanProviderSetting;
+  geminiModel?: string;
+  ollamaBaseUrl?: string;
+  ollamaModel?: string;
+}
+
+export interface SaveFotoScanConfigResult {
+  success: boolean;
+  error?: string;
+  config?: FotoScanConfigStatus;
+}
+
+export interface TestFotoScanConnectionResult {
+  success: boolean;
+  message: string;
+  installedModels?: string[];
+}
+
+interface PersistedFotoScanConfig {
+  providerSetting: FotoScanProviderSetting;
+  geminiModel?: string;
+  ollamaBaseUrl?: string;
+  ollamaModel?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+const CONFIG_FILE_PATH = path.join(process.cwd(), ".foto-scan-config.json");
+
+async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
+  try {
+    const raw = await fs.readFile(CONFIG_FILE_PATH, "utf-8");
+    const parsed = JSON.parse(raw) as Partial<PersistedFotoScanConfig>;
+    const setting = parsed?.providerSetting;
+    if (setting !== "auto" && setting !== "gemini" && setting !== "ollama") {
+      return null;
+    }
+    return {
+      providerSetting: setting,
+      geminiModel: typeof parsed.geminiModel === "string" ? parsed.geminiModel.trim() : undefined,
+      ollamaBaseUrl: typeof parsed.ollamaBaseUrl === "string" ? parsed.ollamaBaseUrl.trim() : undefined,
+      ollamaModel: typeof parsed.ollamaModel === "string" ? parsed.ollamaModel.trim() : undefined,
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
+      updatedBy: typeof parsed.updatedBy === "string" ? parsed.updatedBy : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface RecognizedMaterialItem {
@@ -69,34 +126,43 @@ interface CatalogEntry {
   istBestand: number;
 }
 
-function getEnvScanConfig(): FotoScanConfigStatus {
-  const rawSetting = (process.env.FOTO_SCAN_PROVIDER || "auto").trim().toLowerCase();
-  const providerSetting: FotoScanProviderSetting =
-    rawSetting === "gemini" || rawSetting === "ollama" ? rawSetting : "auto";
+async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
+  const persisted = await readPersistedConfig();
 
-  const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const rawEnvSetting = (process.env.FOTO_SCAN_PROVIDER || "auto").trim().toLowerCase();
+  const envSetting: FotoScanProviderSetting =
+    rawEnvSetting === "gemini" || rawEnvSetting === "ollama" ? rawEnvSetting : "auto";
+
+  const providerSetting: FotoScanProviderSetting = persisted?.providerSetting ?? envSetting;
+  const hasGeminiApiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+
+  const geminiModel =
+    persisted?.geminiModel || process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const ollamaModel =
+    persisted?.ollamaModel || process.env.OLLAMA_MODEL?.trim() || "qwen2.5vl:3b";
+  const ollamaBaseUrl = (
+    persisted?.ollamaBaseUrl ||
+    process.env.OLLAMA_BASE_URL?.trim() ||
+    "http://127.0.0.1:11434"
+  ).replace(/\/+$/, "");
+
   const hasOllamaExplicit =
     providerSetting === "ollama" ||
+    Boolean(persisted?.ollamaBaseUrl) ||
+    Boolean(persisted?.ollamaModel) ||
     Boolean(process.env.OLLAMA_BASE_URL?.trim()) ||
     Boolean(process.env.OLLAMA_MODEL?.trim());
 
-  const geminiModel = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
-  const ollamaModel = process.env.OLLAMA_MODEL?.trim() || "qwen2.5vl:3b";
-  const ollamaBaseUrl = (process.env.OLLAMA_BASE_URL?.trim() || "http://127.0.0.1:11434").replace(
-    /\/+$/,
-    ""
-  );
-
   const availableProviders: FotoScanProvider[] = [];
-  if (hasGemini) availableProviders.push("gemini");
+  if (hasGeminiApiKey) availableProviders.push("gemini");
   if (hasOllamaExplicit) availableProviders.push("ollama");
 
   let activeProvider: FotoScanProvider | null = null;
-  if (providerSetting === "gemini" && hasGemini) {
-    activeProvider = "gemini";
+  if (providerSetting === "gemini") {
+    activeProvider = hasGeminiApiKey ? "gemini" : null;
   } else if (providerSetting === "ollama") {
     activeProvider = "ollama";
-  } else if (hasGemini) {
+  } else if (hasGeminiApiKey) {
     activeProvider = "gemini";
   } else if (hasOllamaExplicit) {
     activeProvider = "ollama";
@@ -107,9 +173,13 @@ function getEnvScanConfig(): FotoScanConfigStatus {
     activeProvider,
     availableProviders,
     providerSetting,
+    hasGeminiApiKey,
     geminiModel,
     ollamaModel,
     ollamaBaseUrl,
+    configSource: persisted ? "admin" : "env",
+    updatedAt: persisted?.updatedAt ?? null,
+    updatedBy: persisted?.updatedBy ?? null,
   };
 }
 
@@ -124,12 +194,200 @@ export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
       activeProvider: null,
       availableProviders: [],
       providerSetting: "auto",
+      hasGeminiApiKey: false,
       geminiModel: "gemini-2.5-flash",
       ollamaModel: "qwen2.5vl:3b",
       ollamaBaseUrl: "http://127.0.0.1:11434",
+      configSource: "env",
+      updatedAt: null,
+      updatedBy: null,
     };
   }
-  return getEnvScanConfig();
+  return getResolvedScanConfig();
+}
+
+/**
+ * Speichert die Foto-Scan-Auswahl (Gemini vs. Ollama) dauerhaft im Admin-Bereich (.foto-scan-config.json).
+ * API-Keys bleiben aus Sicherheitsgründen weiterhin ausschließlich in .env.
+ */
+export async function saveFotoScanAdminConfig(
+  input: SaveFotoScanConfigInput
+): Promise<SaveFotoScanConfigResult> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, error: auth.error };
+  }
+
+  const providerSetting = input?.providerSetting;
+  if (providerSetting !== "auto" && providerSetting !== "gemini" && providerSetting !== "ollama") {
+    return { success: false, error: "Ungültiger Provider-Wert. Erlaubt sind Gemini, Ollama oder Automatisch." };
+  }
+
+  const geminiModel = (input.geminiModel ?? "").trim() || "gemini-2.5-flash";
+  const ollamaModel = (input.ollamaModel ?? "").trim() || "qwen2.5vl:3b";
+  const ollamaBaseUrlRaw = (input.ollamaBaseUrl ?? "").trim() || "http://127.0.0.1:11434";
+
+  if (!/^[a-zA-Z0-9._:/-]+$/.test(geminiModel) || geminiModel.length > 80) {
+    return { success: false, error: "Ungültiger Gemini-Modellname." };
+  }
+  if (!/^[a-zA-Z0-9._:/-]+$/.test(ollamaModel) || ollamaModel.length > 80) {
+    return { success: false, error: "Ungültiger Ollama-Modellname." };
+  }
+
+  let normalizedOllamaUrl: string;
+  try {
+    const parsedUrl = new URL(ollamaBaseUrlRaw);
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      return { success: false, error: "Die Ollama-URL muss mit http:// oder https:// beginnen." };
+    }
+    normalizedOllamaUrl = parsedUrl.toString().replace(/\/+$/, "");
+  } catch {
+    return { success: false, error: "Ungültige Ollama-URL (z.B. http://127.0.0.1:11434)." };
+  }
+
+  const payload: PersistedFotoScanConfig = {
+    providerSetting,
+    geminiModel,
+    ollamaBaseUrl: normalizedOllamaUrl,
+    ollamaModel,
+    updatedAt: new Date().toISOString(),
+    updatedBy: auth.user.name || auth.user.username,
+  };
+
+  try {
+    await fs.writeFile(CONFIG_FILE_PATH, JSON.stringify(payload, null, 2) + "\n", "utf-8");
+
+    const providerLabel =
+      providerSetting === "gemini"
+        ? `Google Gemini (${geminiModel})`
+        : providerSetting === "ollama"
+        ? `Lokales Ollama (${ollamaModel})`
+        : "Automatisch (.env)";
+
+    await logActivity({
+      bereich: "ADMIN",
+      aktion: "SETTINGS_UPDATE",
+      beschreibung: `Foto-Abbuchung KI-Backend auf "${providerLabel}" umgestellt.`,
+      details: `Provider: ${providerSetting} | Gemini: ${geminiModel} | Ollama: ${ollamaModel} (${normalizedOllamaUrl})`,
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/monteur");
+    revalidatePath("/techniker");
+    revalidatePath("/office");
+
+    const updatedConfig = await getResolvedScanConfig();
+    return { success: true, config: updatedConfig };
+  } catch (err: unknown) {
+    console.error("Fehler beim Speichern der Foto-Scan-Konfiguration:", err);
+    return {
+      success: false,
+      error: "Konfiguration konnte nicht gespeichert werden (Schreibrechte im Projektordner prüfen).",
+    };
+  }
+}
+
+/**
+ * Prüft im Admin-Bereich live, ob Gemini API oder lokales Ollama erreichbar ist.
+ */
+export async function testFotoScanProviderConnection(
+  provider: FotoScanProvider,
+  overrides?: { geminiModel?: string; ollamaBaseUrl?: string; ollamaModel?: string }
+): Promise<TestFotoScanConnectionResult> {
+  const auth = await requireAuth(["ADMIN"]);
+  if (!auth.ok) {
+    return { success: false, message: auth.error };
+  }
+
+  const current = await getResolvedScanConfig();
+
+  if (provider === "gemini") {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      return {
+        success: false,
+        message: "GEMINI_API_KEY ist nicht in .env gesetzt. Bitte auf dem Raspberry Pi in ~/lagerliste/.env eintragen.",
+      };
+    }
+
+    const model = overrides?.geminiModel?.trim() || current.geminiModel;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(apiKey)}`,
+        { method: "GET", signal: controller.signal }
+      );
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          return { success: false, message: "GEMINI_API_KEY wurde von Google abgelehnt (401/403)." };
+        }
+        if (res.status === 404) {
+          return { success: false, message: `Gemini-Modell "${model}" wurde nicht gefunden.` };
+        }
+        return { success: false, message: `Gemini API antwortete mit HTTP ${res.status}.` };
+      }
+      return {
+        success: true,
+        message: `Google Gemini API erreichbar – Modell "${model}" ist bereit.`,
+      };
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return { success: false, message: "Zeitüberschreitung bei der Verbindung zu Google Gemini (8s)." };
+      }
+      return { success: false, message: "Keine Verbindung zur Google Gemini API möglich." };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  // Ollama-Verbindungstest
+  const baseUrl = (overrides?.ollamaBaseUrl?.trim() || current.ollamaBaseUrl).replace(/\/+$/, "");
+  const model = overrides?.ollamaModel?.trim() || current.ollamaModel;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const res = await fetch(`${baseUrl}/api/tags`, { method: "GET", signal: controller.signal });
+    if (!res.ok) {
+      return { success: false, message: `Ollama unter ${baseUrl} antwortete mit HTTP ${res.status}.` };
+    }
+    const data = (await res.json()) as { models?: Array<{ name?: unknown }> };
+    const installedModels = Array.isArray(data?.models)
+      ? data.models.map((m) => (typeof m?.name === "string" ? m.name : "")).filter(Boolean)
+      : [];
+
+    const hasModel = installedModels.some(
+      (m) => m === model || m === `${model}:latest` || m.startsWith(`${model}:`)
+    );
+
+    if (hasModel) {
+      return {
+        success: true,
+        message: `Ollama erreichbar (${baseUrl}) – Modell "${model}" ist installiert und einsatzbereit.`,
+        installedModels,
+      };
+    }
+
+    return {
+      success: false,
+      message:
+        installedModels.length > 0
+          ? `Ollama läuft (${baseUrl}), aber "${model}" fehlt noch. Installieren mit: ollama pull ${model}`
+          : `Ollama läuft (${baseUrl}), aber es ist noch kein Vision-Modell installiert. Auf dem Pi ausführen: ollama pull ${model}`,
+      installedModels,
+    };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "AbortError") {
+      return { success: false, message: `Zeitüberschreitung bei Verbindung zu Ollama (${baseUrl}).` };
+    }
+    return {
+      success: false,
+      message: `Ollama ist unter ${baseUrl} nicht erreichbar. Prüfe auf dem Pi 5, ob Ollama installiert und gestartet ist.`,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function normalizeTokenText(text: string): string {
@@ -482,18 +740,21 @@ export async function analyzeAuftragszettelFoto(
     };
   }
 
-  const config = getEnvScanConfig();
+  const config = await getResolvedScanConfig();
   let chosenProvider: FotoScanProvider | null = null;
 
-  if (requestedProvider === "gemini") {
-    if (!config.availableProviders.includes("gemini")) {
+  // Nur Admin darf optional pro Aufruf übersteuern; sonst gilt zentral die Admin-/Env-Vorgabe
+  const effectiveRequest = auth.user.role === "ADMIN" ? requestedProvider : undefined;
+
+  if (effectiveRequest === "gemini") {
+    if (!config.hasGeminiApiKey) {
       return {
         success: false,
         error: "Google Gemini ist nicht konfiguriert (GEMINI_API_KEY fehlt in .env).",
       };
     }
     chosenProvider = "gemini";
-  } else if (requestedProvider === "ollama") {
+  } else if (effectiveRequest === "ollama") {
     chosenProvider = "ollama";
   } else {
     chosenProvider = config.activeProvider;
@@ -503,7 +764,9 @@ export async function analyzeAuftragszettelFoto(
     return {
       success: false,
       error:
-        "Keine Foto-Erkennung konfiguriert. Bitte in .env entweder GEMINI_API_KEY (Cloud-Vision) oder FOTO_SCAN_PROVIDER=ollama (lokal auf Pi 5) setzen.",
+        config.providerSetting === "gemini" && !config.hasGeminiApiKey
+          ? "Im Admin-Bereich ist Google Gemini gewählt, aber GEMINI_API_KEY fehlt in .env auf dem Server."
+          : "Keine Foto-Erkennung konfiguriert. Der Admin kann unter 'Foto-Scan KI' zwischen Gemini und Ollama wählen.",
     };
   }
 

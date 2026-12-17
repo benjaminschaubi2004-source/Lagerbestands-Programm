@@ -65,3 +65,7 @@ push.bat
 .network-notify-state.json
 .network-notify.lock
 network-notify.log
+
+# local admin foto-scan runtime config
+.foto-scan-config.json
+

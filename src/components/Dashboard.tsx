@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useTransition } from "react";
 import { MaterialWithVarianten, getMaterialien, BuchungInfo, getBuchungen } from "@/actions/materialien";
@@ -22,6 +22,7 @@ import { WebLinksView } from "./WebLinksView";
 import { OfficeView } from "./OfficeView";
 import { UserHeaderBadge } from "./UserHeaderBadge";
 import { AndroidAppView } from "./AndroidAppView";
+import { FotoScanSettingsView } from "./FotoScanSettingsView";
 import { QuickErrorReportButton } from "./QuickErrorReportButton";
 import { ToastProvider } from "./Toast";
 import Link from "next/link";
@@ -42,6 +43,7 @@ import {
   MessageSquare,
   Globe,
   Building2,
+  SlidersHorizontal,
 } from "lucide-react";
 
 interface DashboardProps {
@@ -70,7 +72,7 @@ export function Dashboard({
   isAdmin = true,
 }: DashboardProps) {
   const [activeTab, setActiveTab] = useState<
-    "materialien" | "statistik" | "autos" | "meldungen" | "links" | "groessen" | "users" | "logs" | "techniker" | "office" | "apk"
+    "materialien" | "statistik" | "autos" | "meldungen" | "links" | "groessen" | "users" | "logs" | "fotoscan" | "techniker" | "office" | "apk"
   >("materialien");
 
   const [materialien, setMaterialien] = useState<MaterialWithVarianten[]>(initialMaterialien);
@@ -179,6 +181,8 @@ export function Dashboard({
                       ? "Benutzer"
                       : activeTab === "logs"
                       ? "Audit-Log"
+                      : activeTab === "fotoscan"
+                      ? "Foto-Scan KI"
                       : activeTab === "office"
                       ? "Office-Vorschau"
                       : activeTab === "apk"
@@ -365,6 +369,19 @@ export function Dashboard({
                 </span>
               </button>
 
+              {/* Tab: Foto-Scan KI Einstellungen (Gemini / Ollama) */}
+              <button
+                onClick={() => setActiveTab("fotoscan")}
+                className={`flex items-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-1 border-b-2 font-medium text-xs sm:text-sm transition-colors cursor-pointer shrink-0 ${
+                  activeTab === "fotoscan"
+                    ? "border-violet-600 text-violet-600 dark:text-violet-400 font-bold"
+                    : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-500" />
+                <span>Foto-Scan KI</span>
+              </button>
+
               {/* 7. Tab: Techniker-Vorschau */}
               <button
                 onClick={() => setActiveTab("techniker")}
@@ -440,6 +457,8 @@ export function Dashboard({
             <UserManager initialUsers={users} onChanged={reloadData} />
           ) : activeTab === "logs" ? (
             <ActivityLogView initialLogs={logs} onLogsCleared={reloadData} />
+          ) : activeTab === "fotoscan" ? (
+            <FotoScanSettingsView onConfigChanged={reloadData} />
           ) : activeTab === "office" ? (
             <OfficeView
               materialien={materialien}
