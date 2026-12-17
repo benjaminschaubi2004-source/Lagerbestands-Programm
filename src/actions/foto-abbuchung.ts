@@ -758,6 +758,14 @@ async function callGeminiVision(
   }
 }
 
+function buildOllamaCompactPrompt(): string {
+  return [
+    "Lies jede geschriebene Material-Zeile und die Menge (ganze Zahl, z.B. 2x -> 2) aus dieser Materialverbrauch-Tabelle.",
+    "Ignoriere Spaltenüberschriften, leere Zeilen sowie etwaige Namen, Adressen, Telefonnummern oder Unterschriften.",
+    'Antworte NUR als JSON: {"positionen":[{"erkanntText":"Motor EBHZ 10NM","menge":2}]}',
+  ].join("\n");
+}
+
 async function callOllamaVision(
   base64Data: string,
   prompt: string,
@@ -766,7 +774,7 @@ async function callOllamaVision(
 ): Promise<string> {
   const endpoint = `${baseUrl}/api/chat`;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 95_000);
+  const timeout = setTimeout(() => controller.abort(), 240_000);
 
   try {
     const response = await fetch(endpoint, {
@@ -777,8 +785,11 @@ async function callOllamaVision(
         model,
         stream: false,
         format: "json",
+        keep_alive: "30m",
         options: {
           temperature: 0.1,
+          num_predict: 380,
+          num_ctx: 2048,
         },
         messages: [
           {
@@ -808,7 +819,9 @@ async function callOllamaVision(
     return content;
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
-      throw new Error("Zeitüberschreitung bei lokalem Ollama (95s). Tipp: Ausschnitt enger zuschneiden.");
+      throw new Error(
+        "Zeitüberschreitung bei lokalem Ollama (240s). Tipp: Ausschnitt noch enger wählen oder im Admin kurz auf Gemini umschalten."
+      );
     }
     if (getErrorCauseCode(err) === "ECONNREFUSED" || getErrorMessage(err).includes("fetch failed")) {
       throw new Error(
@@ -918,7 +931,6 @@ export async function analyzeAuftragszettelFoto(
       }
     }
 
-    const prompt = buildVisionPrompt(catalog);
     let rawResponseText = "";
     let modelUsed = "";
 
@@ -930,6 +942,7 @@ export async function analyzeAuftragszettelFoto(
           error: "Gemini API-Key fehlt. Bitte im Admin unter 'Foto-Scan KI' eintragen.",
         };
       }
+      const prompt = buildVisionPrompt(catalog);
       modelUsed = config.geminiModel;
       rawResponseText = await callGeminiVision(
         base64Data,
@@ -939,10 +952,13 @@ export async function analyzeAuftragszettelFoto(
         effectiveKey.key
       );
     } else {
+      // Für lokales Ollama (Pi 5 CPU): schlanker OCR-Prompt (~90% weniger Text-Tokens);
+      // den Lagerkatalog-Abgleich übernimmt direkt danach unser deterministischer Matcher in <1 ms.
+      const ollamaPrompt = buildOllamaCompactPrompt();
       modelUsed = config.ollamaModel;
       rawResponseText = await callOllamaVision(
         base64Data,
-        prompt,
+        ollamaPrompt,
         config.ollamaModel,
         config.ollamaBaseUrl
       );

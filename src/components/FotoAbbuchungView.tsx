@@ -300,8 +300,10 @@ export function FotoAbbuchungView({
     const sw = Math.max(20, Math.round(crop.w * srcW));
     const sh = Math.max(20, Math.round(crop.h * srcH));
 
-    // Auf maximal 1400px skalieren für schnelle & scharfe Handschrift-Erkennung
-    const maxOut = 1400;
+    // Für lokales Ollama (Pi 5 CPU) kompakt auf max. 768px skalieren (~70% weniger Vision-Tokens),
+    // für Cloud-Vision (Gemini) bis 1400px für maximale Detailschärfe
+    const isOllama = configStatus?.activeProvider === "ollama";
+    const maxOut = isOllama ? 768 : 1400;
     const scale = Math.min(1, maxOut / Math.max(sw, sh));
     const outW = Math.max(20, Math.round(sw * scale));
     const outH = Math.max(20, Math.round(sh * scale));
@@ -328,8 +330,8 @@ export function FotoAbbuchungView({
       }
     }
 
-    return canvas.toDataURL("image/jpeg", 0.86);
-  }, [crop, redactions]);
+    return canvas.toDataURL("image/jpeg", isOllama ? 0.82 : 0.86);
+  }, [crop, redactions, configStatus?.activeProvider]);
 
   // Live-Vorschau des exakt zugeschnittenen Datenschutz-Ausschnitts aktualisieren
   useEffect(() => {
