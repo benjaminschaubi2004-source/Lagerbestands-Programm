@@ -4,6 +4,7 @@ import { db, getDbPool } from "@/lib/db";
 import { getCurrentUser, requireAuth } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { logActivity } from "@/actions/logs";
+import { sendAdminMeldungEmailOnce } from "@/lib/admin-mail";
 
 export interface MeldungItem {
   id: number;
@@ -186,6 +187,8 @@ export async function createMeldung(input: CreateMeldungInput): Promise<{
       details: trimmedNachricht.length > 120 ? `${trimmedNachricht.slice(0, 120)}...` : trimmedNachricht,
     });
 
+    await sendAdminMeldungEmailOnce(newMeldung);
+
     revalidatePath("/admin");
     revalidatePath("/office");
     revalidatePath("/monteur");
@@ -282,6 +285,8 @@ export async function createQuickErrorReport(
       }`,
       details: kontext ? `Nachricht: ${nachricht} | Kontext: ${kontext}` : `Nachricht: ${nachricht}`,
     });
+
+    await sendAdminMeldungEmailOnce(newMeldung);
 
     revalidatePath("/admin");
     revalidatePath("/office");

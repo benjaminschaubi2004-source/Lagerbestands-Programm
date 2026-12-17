@@ -23,7 +23,6 @@ import {
   Clock,
   ArrowRight,
   X,
-  Trash2,
   Car,
   Ruler,
   RefreshCw,
@@ -33,12 +32,10 @@ import {
 import { useToast } from "./Toast";
 import { VarianteModal } from "./VarianteModal";
 import { MaterialModal } from "./MaterialModal";
-import { ConfirmModal } from "./ConfirmModal";
 import { FahrzeugSchadenMelder } from "./FahrzeugSchadenMelder";
 import { MassRechner } from "./MassRechner";
 import { MeldungForm } from "./MeldungForm";
 import { QuickErrorReportButton } from "./QuickErrorReportButton";
-import { clearAndBackupAllLogs } from "@/actions/logs";
 import { AutoItem } from "@/actions/autos";
 import { MonteurNotizItem } from "@/actions/notizen";
 import { MonteurNotizenView } from "./MonteurNotizenView";
@@ -66,29 +63,8 @@ export function TechnikerFinder({
   currentMonteurName = "Monteur",
   onDataChanged,
   isStandaloneMobile = false,
-  isAdmin = false,
 }: TechnikerFinderProps) {
   const { toast } = useToast();
-  const [isClearModalOpen, setIsClearModalOpen] = useState(false);
-  const [isClearing, setIsClearing] = useState(false);
-
-  const handleClearLogs = async () => {
-    setIsClearing(true);
-    try {
-      const res = await clearAndBackupAllLogs();
-      if (res.success) {
-        toast(`Logs erfolgreich geleert! Backup erstellt: ${res.backupFileName}`);
-        setIsClearModalOpen(false);
-        onDataChanged();
-      } else {
-        toast(res.message || "Fehler beim Leeren der Logs.", "error");
-      }
-    } catch {
-      toast("Fehler beim Ausführen der Aktion.", "error");
-    } finally {
-      setIsClearing(false);
-    }
-  };
 
   // Aktiver Tab auf Mobile: "fotoscan" | "buchen" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
   const [activeMobileView, setActiveMobileView] = useState<
@@ -828,18 +804,6 @@ export function TechnikerFinder({
               <p className="text-xs text-zinc-500">Live-Protokoll aller Lagerbewegungen</p>
             </div>
             <div className="flex items-center gap-2">
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setIsClearModalOpen(true)}
-                  disabled={isClearing}
-                  className="min-h-[38px] px-2.5 py-1 text-xs font-bold rounded-lg bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  title="Buchungs- und Aktivitätslogs leeren und Backup erstellen"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Log leeren & sichern</span>
-                </button>
-              )}
               <button
                 type="button"
                 onClick={onDataChanged}
@@ -948,19 +912,6 @@ export function TechnikerFinder({
           onSaved={onDataChanged}
         />
       )}
-
-      {/* Modal: Buchungs- und Aktivitäts-Log leeren Bestätigung */}
-      <ConfirmModal
-        isOpen={isClearModalOpen}
-        title="Buchungs- und Aktivitäts-Logs leeren?"
-        message="Möchtest du das gesamte Buchungs-Journal (Eingänge & Ausgänge) sowie das Aktivitäts-Log leeren? Vor dem Leeren wird automatisch ein vollständiges, lesbares Backup aller Daten im Projektordner ('backups/logs/') erstellt."
-        confirmText="Logs sichern & leeren"
-        cancelText="Abbrechen"
-        isDestructive={true}
-        isLoading={isClearing}
-        onConfirm={handleClearLogs}
-        onCancel={() => setIsClearModalOpen(false)}
-      />
     </div>
   );
 }

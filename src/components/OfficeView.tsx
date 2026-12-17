@@ -47,11 +47,16 @@ import {
   FileText,
   MapPin,
   Camera,
+  Trash2,
+  FolderArchive,
 } from "lucide-react";
 import { useToast } from "./Toast";
 import { BestellModal, ModalVarianteTarget } from "./BestellModal";
 import { BedarfsMailModal } from "./BedarfsMailModal";
+import { ConfirmModal } from "./ConfirmModal";
+import { LogBackupsModal } from "./LogBackupsModal";
 import { BedarfsMailItem } from "@/actions/mail";
+import { clearAndBackupAllLogs } from "@/actions/logs";
 
 interface OfficeViewProps {
   materialien: MaterialWithVarianten[];
@@ -137,6 +142,11 @@ export function OfficeView({
   // Bedarfsliste-Mail Modal Zustand
   const [isBedarfsMailModalOpen, setIsBedarfsMailModalOpen] = useState(false);
 
+  // Logs leeren & Backups Modal Zustand (Admin & Office)
+  const [isClearLogsModalOpen, setIsClearLogsModalOpen] = useState(false);
+  const [isClearingLogs, setIsClearingLogs] = useState(false);
+  const [isLogBackupsModalOpen, setIsLogBackupsModalOpen] = useState(false);
+
   // Synchronisieren falls initialMaterialien sich ändern
   React.useEffect(() => {
     setMaterialien(initialMaterialien);
@@ -195,6 +205,24 @@ export function OfficeView({
         toast("Fehler beim Aktualisieren der Daten.", "error");
       }
     });
+  };
+
+  const handleClearLogs = async () => {
+    setIsClearingLogs(true);
+    try {
+      const res = await clearAndBackupAllLogs();
+      if (res.success) {
+        toast(`Logs erfolgreich geleert! Backup erstellt: ${res.backupFileName}`);
+        setIsClearLogsModalOpen(false);
+        handleReload();
+      } else {
+        toast(res.message || "Fehler beim Leeren der Logs.", "error");
+      }
+    } catch {
+      toast("Fehler beim Ausführen der Aktion.", "error");
+    } finally {
+      setIsClearingLogs(false);
+    }
   };
 
   // Flache Liste aller Varianten
@@ -680,7 +708,27 @@ export function OfficeView({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+        <div className="flex items-center gap-2 flex-wrap justify-end self-end sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsClearLogsModalOpen(true)}
+            disabled={isClearingLogs}
+            className="px-2.5 py-1.5 text-xs font-bold rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="Aktivitäts- und Bewegungs-Logs leeren und automatische Sicherungsdatei erstellen"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Logs leeren &amp; sichern</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsLogBackupsModalOpen(true)}
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors flex items-center gap-1.5 cursor-pointer"
+            title="Archivierte Log-Backups ansehen und herunterladen"
+          >
+            <FolderArchive className="w-3.5 h-3.5 text-zinc-500" />
+            <span className="hidden xl:inline">Log-Backups</span>
+            <span className="xl:hidden">Backups</span>
+          </button>
           <QuickErrorReportButton
             bereich="OFFICE"
             punkt={
@@ -1577,6 +1625,25 @@ export function OfficeView({
         isOpen={isBedarfsMailModalOpen}
         onClose={() => setIsBedarfsMailModalOpen(false)}
         items={bedarfsItems}
+      />
+
+      {/* Modal: Logs leeren & sichern Bestätigung (Office & Admin) */}
+      <ConfirmModal
+        isOpen={isClearLogsModalOpen}
+        title="Aktivitäts- und Bewegungs-Logs leeren?"
+        message="Möchtest du das gesamte Aktivitäts- und Audit-Log sowie die Buchungshistorie (Eingänge & Ausgänge) leeren? Vor dem Leeren wird automatisch ein vollständiges Backup mit allen Daten im Projektordner ('backups/logs/') erstellt. Monteure, Office und Admins sehen danach ein leeres Log."
+        confirmText="Logs sichern & leeren"
+        cancelText="Abbrechen"
+        isDestructive={true}
+        isLoading={isClearingLogs}
+        onConfirm={handleClearLogs}
+        onCancel={() => setIsClearLogsModalOpen(false)}
+      />
+
+      {/* Modal: Archivierte Log-Backups */}
+      <LogBackupsModal
+        isOpen={isLogBackupsModalOpen}
+        onClose={() => setIsLogBackupsModalOpen(false)}
       />
     </div>
   );

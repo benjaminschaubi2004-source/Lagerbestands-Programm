@@ -123,11 +123,11 @@ export async function clearAndBackupAllLogs(): Promise<{
   buchungCount?: number;
 }> {
   try {
-    const auth = await requireAuth(["ADMIN"]);
+    const auth = await requireAuth(["ADMIN", "OFFICE"]);
     if (!auth.ok) {
       return {
         success: false,
-        message: "Nur Administratoren duerfen Logs leeren und archivieren.",
+        message: "Nur Administratoren und das Office dürfen Logs leeren und archivieren.",
       };
     }
     const currentUser = auth.user;
@@ -272,6 +272,7 @@ export async function clearAndBackupAllLogs(): Promise<{
     // Revalidierung
     revalidatePath("/admin");
     revalidatePath("/office");
+    revalidatePath("/monteur");
     revalidatePath("/techniker");
     revalidatePath("/");
 
@@ -294,7 +295,7 @@ export async function clearAndBackupAllLogs(): Promise<{
 }
 
 export async function getLogBackupsList(): Promise<LogBackupItem[]> {
-  const auth = await requireAuth(["ADMIN"]);
+  const auth = await requireAuth(["ADMIN", "OFFICE"]);
   if (!auth.ok) return [];
 
   try {
@@ -332,7 +333,7 @@ export async function getLogBackupsList(): Promise<LogBackupItem[]> {
 }
 
 export async function getLogBackupFileContent(filename: string): Promise<string | null> {
-  const auth = await requireAuth(["ADMIN"]);
+  const auth = await requireAuth(["ADMIN", "OFFICE"]);
   if (!auth.ok) return null;
 
   try {
