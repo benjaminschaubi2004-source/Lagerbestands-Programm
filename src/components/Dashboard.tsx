@@ -369,7 +369,7 @@ export function Dashboard({
                 </span>
               </button>
 
-              {/* Tab: Foto-Scan KI Einstellungen (Gemini / Ollama) */}
+              {/* Tab: Foto-Scan KI Einstellungen (Google Gemini) */}
               <button
                 onClick={() => setActiveTab("fotoscan")}
                 className={`flex items-center gap-1.5 sm:gap-2 py-2.5 sm:py-3 px-1 border-b-2 font-medium text-xs sm:text-sm transition-colors cursor-pointer shrink-0 ${

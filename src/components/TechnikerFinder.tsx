@@ -90,10 +90,10 @@ export function TechnikerFinder({
     }
   };
 
-  // Aktiver Tab auf Mobile: "buchen" | "fotoscan" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
+  // Aktiver Tab auf Mobile: "fotoscan" | "buchen" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
   const [activeMobileView, setActiveMobileView] = useState<
     "buchen" | "fotoscan" | "notizen" | "schaden" | "rechner" | "meldung" | "journal"
-  >("buchen");
+  >("fotoscan");
 
   const [selectedMaterialId, setSelectedMaterialId] = useState<number | null>(() => {
     return materialien.length > 0 ? materialien[0].id : null;

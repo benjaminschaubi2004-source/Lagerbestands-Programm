@@ -6,40 +6,22 @@ import { requireAuth } from "@/lib/auth";
 import { logActivity } from "@/actions/logs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
-
-export type FotoScanProvider = "gemini" | "ollama" | "local-ocr";
-export type FotoScanProviderSetting = "auto" | FotoScanProvider;
 
 export interface FotoScanConfigStatus {
   configured: boolean;
-  activeProvider: FotoScanProvider | null;
-  availableProviders: FotoScanProvider[];
-  providerSetting: FotoScanProviderSetting;
   hasGeminiApiKey: boolean;
   geminiKeyMasked: string | null;
   geminiKeySource: "admin" | "env" | null;
   geminiModel: string;
-  ollamaModel: string;
-  ollamaBaseUrl: string;
-  hasLocalOcr: boolean;
-  localOcrLang: string;
   configSource: "admin" | "env";
   updatedAt: string | null;
   updatedBy: string | null;
 }
 
 export interface SaveFotoScanConfigInput {
-  providerSetting: FotoScanProviderSetting;
   geminiApiKey?: string;
   clearGeminiApiKey?: boolean;
   geminiModel?: string;
-  ollamaBaseUrl?: string;
-  ollamaModel?: string;
-  localOcrLang?: string;
 }
 
 export interface SaveFotoScanConfigResult {
@@ -51,37 +33,24 @@ export interface SaveFotoScanConfigResult {
 export interface TestFotoScanConnectionResult {
   success: boolean;
   message: string;
-  installedModels?: string[];
+  availableModels?: string[];
 }
 
 interface PersistedFotoScanConfig {
-  providerSetting: FotoScanProviderSetting;
   geminiApiKey?: string;
   geminiModel?: string;
-  ollamaBaseUrl?: string;
-  ollamaModel?: string;
-  localOcrLang?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
 
 const CONFIG_FILE_PATH = path.join(process.cwd(), ".foto-scan-config.json");
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
-const DEFAULT_LOCAL_OCR_LANG = "deu";
 const RETIRED_GEMINI_MODELS = new Set(["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]);
 
 function normalizeGeminiModel(model?: string | null): string {
-  const trimmed = (model || "").trim();
+  const trimmed = (model || "").trim().replace(/^models\//, "");
   if (!trimmed || RETIRED_GEMINI_MODELS.has(trimmed)) {
     return DEFAULT_GEMINI_MODEL;
-  }
-  return trimmed;
-}
-
-function normalizeOcrLang(lang?: string | null): string {
-  const trimmed = (lang || "").trim();
-  if (!trimmed || !/^[a-zA-Z0-9_+-]{2,32}$/.test(trimmed)) {
-    return DEFAULT_LOCAL_OCR_LANG;
   }
   return trimmed;
 }
@@ -93,33 +62,12 @@ function maskApiKey(key: string | null): string | null {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
 }
 
-async function detectTesseract(): Promise<{ installed: boolean; version: string | null; languages: string[] }> {
-  try {
-    const [{ stdout: verOut }, { stdout: langOut }] = await Promise.all([
-      execFileAsync("tesseract", ["--version"], { timeout: 5_000 }),
-      execFileAsync("tesseract", ["--list-langs"], { timeout: 5_000 }),
-    ]);
-    const versionLine = verOut.split(/\r?\n/)[0]?.trim() || null;
-    const languages = langOut
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.toLowerCase().startsWith("list of available"));
-    return { installed: true, version: versionLine, languages };
-  } catch {
-    return { installed: false, version: null, languages: [] };
-  }
-}
-
 async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
   try {
     const raw = await fs.readFile(CONFIG_FILE_PATH, "utf-8");
     const parsed = JSON.parse(raw) as Partial<PersistedFotoScanConfig>;
-    const setting = parsed?.providerSetting;
-    if (setting !== "auto" && setting !== "gemini" && setting !== "ollama" && setting !== "local-ocr") {
-      return null;
-    }
+    if (!parsed || typeof parsed !== "object") return null;
     return {
-      providerSetting: setting,
       geminiApiKey:
         typeof parsed.geminiApiKey === "string" && parsed.geminiApiKey.trim()
           ? parsed.geminiApiKey.trim()
@@ -127,12 +75,6 @@ async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
       geminiModel:
         typeof parsed.geminiModel === "string" && parsed.geminiModel.trim()
           ? normalizeGeminiModel(parsed.geminiModel)
-          : undefined,
-      ollamaBaseUrl: typeof parsed.ollamaBaseUrl === "string" ? parsed.ollamaBaseUrl.trim() : undefined,
-      ollamaModel: typeof parsed.ollamaModel === "string" ? parsed.ollamaModel.trim() : undefined,
-      localOcrLang:
-        typeof parsed.localOcrLang === "string" && parsed.localOcrLang.trim()
-          ? normalizeOcrLang(parsed.localOcrLang)
           : undefined,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
       updatedBy: typeof parsed.updatedBy === "string" ? parsed.updatedBy : undefined,
@@ -166,7 +108,6 @@ export interface RecognizedMaterialItem {
 export interface AnalyzeFotoResult {
   success: boolean;
   error?: string;
-  providerUsed?: FotoScanProvider;
   modelUsed?: string;
   items?: RecognizedMaterialItem[];
 }
@@ -206,72 +147,20 @@ interface CatalogEntry {
 }
 
 async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
-  const [persisted, tesseractInfo] = await Promise.all([readPersistedConfig(), detectTesseract()]);
-
-  const rawEnvSetting = (process.env.FOTO_SCAN_PROVIDER || "auto").trim().toLowerCase();
-  const envSetting: FotoScanProviderSetting =
-    rawEnvSetting === "gemini" || rawEnvSetting === "ollama" || rawEnvSetting === "local-ocr"
-      ? rawEnvSetting
-      : "auto";
-
-  const providerSetting: FotoScanProviderSetting = persisted?.providerSetting ?? envSetting;
+  const persisted = await readPersistedConfig();
   const adminKey = persisted?.geminiApiKey || null;
   const envKey = process.env.GEMINI_API_KEY?.trim() || null;
   const effectiveKey = adminKey || envKey;
   const hasGeminiApiKey = Boolean(effectiveKey);
   const geminiKeySource: "admin" | "env" | null = adminKey ? "admin" : envKey ? "env" : null;
-
   const geminiModel = normalizeGeminiModel(persisted?.geminiModel || process.env.GEMINI_MODEL);
-  const ollamaModel =
-    persisted?.ollamaModel || process.env.OLLAMA_MODEL?.trim() || "qwen2.5vl:3b";
-  const ollamaBaseUrl = (
-    persisted?.ollamaBaseUrl ||
-    process.env.OLLAMA_BASE_URL?.trim() ||
-    "http://127.0.0.1:11434"
-  ).replace(/\/+$/, "");
-  const localOcrLang = normalizeOcrLang(persisted?.localOcrLang || process.env.LOCAL_OCR_LANG);
-  const hasLocalOcr = tesseractInfo.installed;
-
-  const hasOllamaExplicit =
-    providerSetting === "ollama" ||
-    Boolean(persisted?.ollamaBaseUrl) ||
-    Boolean(persisted?.ollamaModel) ||
-    Boolean(process.env.OLLAMA_BASE_URL?.trim()) ||
-    Boolean(process.env.OLLAMA_MODEL?.trim());
-
-  const availableProviders: FotoScanProvider[] = [];
-  if (hasGeminiApiKey) availableProviders.push("gemini");
-  if (hasLocalOcr) availableProviders.push("local-ocr");
-  if (hasOllamaExplicit) availableProviders.push("ollama");
-
-  let activeProvider: FotoScanProvider | null = null;
-  if (providerSetting === "gemini") {
-    activeProvider = hasGeminiApiKey ? "gemini" : null;
-  } else if (providerSetting === "local-ocr") {
-    activeProvider = "local-ocr";
-  } else if (providerSetting === "ollama") {
-    activeProvider = "ollama";
-  } else if (hasGeminiApiKey) {
-    activeProvider = "gemini";
-  } else if (hasLocalOcr) {
-    activeProvider = "local-ocr";
-  } else if (hasOllamaExplicit) {
-    activeProvider = "ollama";
-  }
 
   return {
-    configured: activeProvider !== null,
-    activeProvider,
-    availableProviders,
-    providerSetting,
+    configured: hasGeminiApiKey,
     hasGeminiApiKey,
     geminiKeyMasked: maskApiKey(effectiveKey),
     geminiKeySource,
     geminiModel,
-    ollamaModel,
-    ollamaBaseUrl,
-    hasLocalOcr,
-    localOcrLang,
     configSource: persisted ? "admin" : "env",
     updatedAt: persisted?.updatedAt ?? null,
     updatedBy: persisted?.updatedBy ?? null,
@@ -279,24 +168,17 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
 }
 
 /**
- * Liefert den aktuellen Konfigurationsstatus der Foto-Erkennung (ohne Klartext-API-Keys preiszugeben).
+ * Liefert den aktuellen Konfigurationsstatus der Gemini Foto-Erkennung (ohne Klartext-API-Key).
  */
 export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
   const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
   if (!auth.ok) {
     return {
       configured: false,
-      activeProvider: null,
-      availableProviders: [],
-      providerSetting: "auto",
       hasGeminiApiKey: false,
       geminiKeyMasked: null,
       geminiKeySource: null,
       geminiModel: DEFAULT_GEMINI_MODEL,
-      ollamaModel: "qwen2.5vl:3b",
-      ollamaBaseUrl: "http://127.0.0.1:11434",
-      hasLocalOcr: false,
-      localOcrLang: DEFAULT_LOCAL_OCR_LANG,
       configSource: "env",
       updatedAt: null,
       updatedBy: null,
@@ -306,7 +188,7 @@ export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
 }
 
 /**
- * Speichert die Foto-Scan-Auswahl inkl. optionalem Gemini API-Key dauerhaft auf dem Server (.foto-scan-config.json, Rechte 0600).
+ * Speichert Gemini API-Key und Modell dauerhaft auf dem Server (.foto-scan-config.json, Rechte 0600).
  * Greift sofort für Monteur, Office & Admin – ohne .env-Bearbeitung und ohne Server-Neustart.
  */
 export async function saveFotoScanAdminConfig(
@@ -317,40 +199,9 @@ export async function saveFotoScanAdminConfig(
     return { success: false, error: auth.error };
   }
 
-  const providerSetting = input?.providerSetting;
-  if (
-    providerSetting !== "auto" &&
-    providerSetting !== "gemini" &&
-    providerSetting !== "ollama" &&
-    providerSetting !== "local-ocr"
-  ) {
-    return {
-      success: false,
-      error: "Ungültiger Provider-Wert. Erlaubt sind Gemini, Lokal-OCR, Ollama oder Automatisch.",
-    };
-  }
-
   const geminiModel = normalizeGeminiModel(input.geminiModel);
-  const ollamaModel = (input.ollamaModel ?? "").trim() || "qwen2.5vl:3b";
-  const ollamaBaseUrlRaw = (input.ollamaBaseUrl ?? "").trim() || "http://127.0.0.1:11434";
-  const localOcrLang = normalizeOcrLang(input.localOcrLang);
-
   if (!/^[a-zA-Z0-9._:/-]+$/.test(geminiModel) || geminiModel.length > 80) {
     return { success: false, error: "Ungültiger Gemini-Modellname." };
-  }
-  if (!/^[a-zA-Z0-9._:/-]+$/.test(ollamaModel) || ollamaModel.length > 80) {
-    return { success: false, error: "Ungültiger Ollama-Modellname." };
-  }
-
-  let normalizedOllamaUrl: string;
-  try {
-    const parsedUrl = new URL(ollamaBaseUrlRaw);
-    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-      return { success: false, error: "Die Ollama-URL muss mit http:// oder https:// beginnen." };
-    }
-    normalizedOllamaUrl = parsedUrl.toString().replace(/\/+$/, "");
-  } catch {
-    return { success: false, error: "Ungültige Ollama-URL (z.B. http://127.0.0.1:11434)." };
   }
 
   const existing = await readPersistedConfig();
@@ -370,12 +221,8 @@ export async function saveFotoScanAdminConfig(
   }
 
   const payload: PersistedFotoScanConfig = {
-    providerSetting,
     ...(nextGeminiApiKey ? { geminiApiKey: nextGeminiApiKey } : {}),
     geminiModel,
-    ollamaBaseUrl: normalizedOllamaUrl,
-    ollamaModel,
-    localOcrLang,
     updatedAt: new Date().toISOString(),
     updatedBy: auth.user.name || auth.user.username,
   };
@@ -387,20 +234,11 @@ export async function saveFotoScanAdminConfig(
     });
     await fs.chmod(CONFIG_FILE_PATH, 0o600).catch(() => {});
 
-    const providerLabel =
-      providerSetting === "gemini"
-        ? `Google Gemini (${geminiModel})`
-        : providerSetting === "local-ocr"
-        ? `Lokal-OCR Tesseract (${localOcrLang})`
-        : providerSetting === "ollama"
-        ? `Lokales Ollama (${ollamaModel})`
-        : "Automatisch";
-
     await logActivity({
       bereich: "ADMIN",
       aktion: "SETTINGS_UPDATE",
-      beschreibung: `Foto-Abbuchung KI-Backend auf "${providerLabel}" umgestellt.`,
-      details: `Provider: ${providerSetting} | Gemini: ${geminiModel} (${keyChangeNote}) | Lokal-OCR: ${localOcrLang} | Ollama: ${ollamaModel} (${normalizedOllamaUrl})`,
+      beschreibung: `Foto-Abbuchung Gemini-Konfiguration aktualisiert (${geminiModel}).`,
+      details: `Gemini-Modell: ${geminiModel} | ${keyChangeNote}`,
     });
 
     revalidatePath("/admin");
@@ -450,156 +288,70 @@ async function fetchAvailableGeminiModels(apiKey: string, signal: AbortSignal): 
 }
 
 /**
- * Prüft im Admin-Bereich live, ob Gemini API, Lokal-OCR (Tesseract) oder Ollama einsatzbereit ist.
+ * Prüft im Admin-Bereich live, ob der Gemini API-Key gültig und das gewählte Modell erreichbar ist.
  */
-export async function testFotoScanProviderConnection(
-  provider: FotoScanProvider,
-  overrides?: {
-    geminiApiKey?: string;
-    geminiModel?: string;
-    ollamaBaseUrl?: string;
-    ollamaModel?: string;
-    localOcrLang?: string;
-  }
-): Promise<TestFotoScanConnectionResult> {
+export async function testGeminiConnection(overrides?: {
+  geminiApiKey?: string;
+  geminiModel?: string;
+}): Promise<TestFotoScanConnectionResult> {
   const auth = await requireAuth(["ADMIN"]);
   if (!auth.ok) {
     return { success: false, message: auth.error };
   }
 
   const current = await getResolvedScanConfig();
+  const typedKey = overrides?.geminiApiKey?.trim() || "";
+  const stored = await getEffectiveGeminiApiKey();
+  const apiKey = typedKey || stored.key;
 
-  if (provider === "local-ocr") {
-    const info = await detectTesseract();
-    if (!info.installed) {
+  if (!apiKey) {
+    return {
+      success: false,
+      message: "Bitte zuerst oben einen Gemini API-Key eintragen (und speichern oder direkt testen).",
+    };
+  }
+
+  const model = (overrides?.geminiModel?.trim() || current.geminiModel).replace(/^models\//, "");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+
+  try {
+    const [res, availableModels] = await Promise.all([
+      fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(apiKey)}`,
+        { method: "GET", signal: controller.signal }
+      ),
+      fetchAvailableGeminiModels(apiKey, controller.signal),
+    ]);
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        return { success: false, message: "Der Gemini API-Key wurde von Google abgelehnt (401/403)." };
+      }
+      if (res.status === 404) {
+        return {
+          success: false,
+          message: `Gemini-Modell "${model}" ist nicht verfügbar. Wähle unten ein verfügbares Modell (z.B. ${DEFAULT_GEMINI_MODEL}).`,
+          availableModels,
+        };
+      }
       return {
         success: false,
-        message:
-          "Tesseract OCR ist auf dem Pi 5 noch nicht installiert. Einmalig ausführen: sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-deu",
-      };
-    }
-
-    const desiredLangs = normalizeOcrLang(overrides?.localOcrLang || current.localOcrLang).split("+");
-    const missing = desiredLangs.filter((l) => !info.languages.includes(l));
-
-    if (missing.length > 0) {
-      return {
-        success: false,
-        message: `${info.version || "Tesseract"} ist installiert, aber Sprachpaket "${missing.join(
-          ", "
-        )}" fehlt. Installieren mit: sudo apt install -y tesseract-ocr-deu`,
-        installedModels: info.languages,
+        message: `Gemini API antwortete mit HTTP ${res.status}.`,
+        availableModels,
       };
     }
 
     return {
       success: true,
-      message: `${info.version || "Tesseract OCR"} ist lokal auf dem Server einsatzbereit (Sprache: ${desiredLangs.join(
-        "+"
-      )}).`,
-      installedModels: info.languages,
-    };
-  }
-
-  if (provider === "gemini") {
-    const typedKey = overrides?.geminiApiKey?.trim() || "";
-    const stored = await getEffectiveGeminiApiKey();
-    const apiKey = typedKey || stored.key;
-    if (!apiKey) {
-      return {
-        success: false,
-        message: "Bitte zuerst oben einen Gemini API-Key eintragen (und speichern oder direkt testen).",
-      };
-    }
-
-    const model = (overrides?.geminiModel?.trim() || current.geminiModel).replace(/^models\//, "");
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10_000);
-    try {
-      const [res, availableModels] = await Promise.all([
-        fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(apiKey)}`,
-          { method: "GET", signal: controller.signal }
-        ),
-        fetchAvailableGeminiModels(apiKey, controller.signal),
-      ]);
-
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          return { success: false, message: "Der Gemini API-Key wurde von Google abgelehnt (401/403)." };
-        }
-        if (res.status === 404) {
-          return {
-            success: false,
-            message: `Gemini-Modell "${model}" ist nicht verfügbar. Wähle unten ein verfügbares Modell (z.B. ${DEFAULT_GEMINI_MODEL}).`,
-            installedModels: availableModels,
-          };
-        }
-        return {
-          success: false,
-          message: `Gemini API antwortete mit HTTP ${res.status}.`,
-          installedModels: availableModels,
-        };
-      }
-      return {
-        success: true,
-        message: `Google Gemini API erreichbar – Modell "${model}" ist bereit.`,
-        installedModels: availableModels,
-      };
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") {
-        return { success: false, message: "Zeitüberschreitung bei der Verbindung zu Google Gemini (10s)." };
-      }
-      return { success: false, message: "Keine Verbindung zur Google Gemini API möglich." };
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  // Ollama-Verbindungstest
-  const baseUrl = (overrides?.ollamaBaseUrl?.trim() || current.ollamaBaseUrl).replace(/\/+$/, "");
-  const model = overrides?.ollamaModel?.trim() || current.ollamaModel;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const res = await fetch(`${baseUrl}/api/tags`, { method: "GET", signal: controller.signal });
-    if (!res.ok) {
-      return { success: false, message: `Ollama unter ${baseUrl} antwortete mit HTTP ${res.status}.` };
-    }
-    const data = (await res.json()) as { models?: Array<{ name?: unknown }> };
-    const installedModels = Array.isArray(data?.models)
-      ? data.models.map((m) => (typeof m?.name === "string" ? m.name : "")).filter(Boolean)
-      : [];
-
-    const hasModel = installedModels.some(
-      (m) => m === model || m === `${model}:latest` || m.startsWith(`${model}:`)
-    );
-
-    if (hasModel) {
-      return {
-        success: true,
-        message: `Ollama erreichbar (${baseUrl}) – Modell "${model}" ist installiert und einsatzbereit.`,
-        installedModels,
-      };
-    }
-
-    return {
-      success: false,
-      message:
-        installedModels.length > 0
-          ? `Ollama läuft (${baseUrl}), aber "${model}" fehlt noch. Installieren mit: ollama pull ${model}`
-          : `Ollama läuft (${baseUrl}), aber es ist noch kein Vision-Modell installiert. Auf dem Pi ausführen: ollama pull ${model}`,
-      installedModels,
+      message: `Google Gemini API erreichbar – Modell "${model}" ist bereit.`,
+      availableModels,
     };
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
-      return { success: false, message: `Zeitüberschreitung bei Verbindung zu Ollama (${baseUrl}).` };
+      return { success: false, message: "Zeitüberschreitung bei der Verbindung zu Google Gemini (10s)." };
     }
-    return {
-      success: false,
-      message: `Ollama ist unter ${baseUrl} nicht erreichbar. Prüfe auf dem Pi 5, ob Ollama installiert und gestartet ist.`,
-    };
+    return { success: false, message: "Keine Verbindung zur Google Gemini API möglich." };
   } finally {
     clearTimeout(timeout);
   }
@@ -624,7 +376,6 @@ function extractUnitTokens(normalized: string): string[] {
 
 /**
  * Deterministischer Fallback-Abgleich zwischen erkanntem Zettel-Text und Lagerkatalog.
- * Greift ein, wenn das Vision-Modell zwar den Text korrekt liest, aber keine oder eine ungültige varianteId liefert.
  */
 function matchLineToCatalog(
   erkanntText: string,
@@ -637,7 +388,6 @@ function matchLineToCatalog(
   if (queryTokens.length === 0) return null;
 
   const queryUnits = extractUnitTokens(normQuery);
-
   let bestMatch: { varianteId: number; score: number } | null = null;
 
   for (const entry of catalog) {
@@ -653,7 +403,6 @@ function matchLineToCatalog(
     const entryTokens = Array.from(new Set(combined.split(" ").filter((t) => t.length >= 2)));
     const entryUnits = extractUnitTokens(combined);
 
-    // Wenn im erkannten Text z.B. "10nm" steht und die Variante "20nm" hat, nicht falsch zuordnen
     if (queryUnits.length > 0 && entryUnits.length > 0) {
       const sharesUnit = queryUnits.some((u) => entryUnits.includes(u));
       if (!sharesUnit) continue;
@@ -672,7 +421,6 @@ function matchLineToCatalog(
       }
     }
 
-    // Typische Handwerks-Synonyme: "motor" + "ebhz" -> "t5 ebhz", "motor" + "auto" -> "t5 auto"
     if (queryTokens.includes("motor") && normMat.startsWith("t5")) {
       score += 14;
     }
@@ -683,7 +431,6 @@ function matchLineToCatalog(
       score += 30;
     }
 
-    // Mindestens 2 sinnvolle Treffer oder sehr klarer Hauptbegriff + passende Einheit
     const coverage = matchedQueryTokens / queryTokens.length;
     if (score >= 42 && (matchedQueryTokens >= 2 || (coverage >= 0.5 && score >= 50))) {
       if (!bestMatch || score > bestMatch.score) {
@@ -727,17 +474,17 @@ function buildVisionPrompt(catalog: CatalogEntry[]): string {
     JSON.stringify(compactCatalog),
     "",
     "ANTWORT-FORMAT (ausschließlich gültiges JSON ohne Markdown-Erklärung):",
-    '{',
+    "{",
     '  "positionen": [',
-    '    {',
+    "    {",
     '      "erkanntText": "Motor EBHZ 10NM",',
     '      "menge": 2,',
     '      "varianteId": 8,',
     '      "sicherheit": "hoch",',
     '      "hinweis": "T5 Ebhz (10Nm) zugeordnet"',
-    '    }',
-    '  ]',
-    '}',
+    "    }",
+    "  ]",
+    "}",
     "Erlaubte Werte für 'sicherheit': 'hoch', 'mittel', 'niedrig'.",
   ].join("\n");
 }
@@ -745,17 +492,6 @@ function buildVisionPrompt(catalog: CatalogEntry[]): string {
 function getErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err ?? "");
-}
-
-function getErrorCauseCode(err: unknown): string | undefined {
-  if (typeof err === "object" && err !== null && "cause" in err) {
-    const cause = (err as { cause?: unknown }).cause;
-    if (typeof cause === "object" && cause !== null && "code" in cause) {
-      const code = (cause as { code?: unknown }).code;
-      return typeof code === "string" ? code : undefined;
-    }
-  }
-  return undefined;
 }
 
 function extractJsonObject(rawText: string): unknown {
@@ -781,7 +517,6 @@ function sanitizeRecognizedText(text: unknown): string {
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s{2,}/g, " ")
     .trim();
-  // Sicherheits-Filter: keine langen Sätze oder Telefonnummer-Muster übernehmen
   const withoutPhone = raw.replace(/\b0\d{2,5}[\s/-]\d{3,}\b/g, "").trim();
   return withoutPhone.slice(0, 90);
 }
@@ -832,7 +567,7 @@ async function callGeminiVision(
         throw new Error("Gemini API-Key ungültig oder nicht berechtigt (im Admin unter 'Foto-Scan KI' prüfen).");
       }
       if (response.status === 429) {
-        throw new Error("Gemini API-Limit erreicht. Bitte kurz warten oder auf lokales Ollama umschalten.");
+        throw new Error("Gemini API-Limit erreicht. Bitte kurz warten und erneut versuchen.");
       }
       throw new Error(`Gemini Vision API Fehler (HTTP ${response.status}): ${errBody.slice(0, 200)}`);
     }
@@ -859,233 +594,12 @@ async function callGeminiVision(
   }
 }
 
-function buildOllamaCompactPrompt(): string {
-  return [
-    "Lies jede geschriebene Material-Zeile und die Menge (ganze Zahl, z.B. 2x -> 2) aus dieser Materialverbrauch-Tabelle.",
-    "Ignoriere Spaltenüberschriften, leere Zeilen sowie etwaige Namen, Adressen, Telefonnummern oder Unterschriften.",
-    'Antworte NUR als JSON: {"positionen":[{"erkanntText":"Motor EBHZ 10NM","menge":2}]}',
-  ].join("\n");
-}
-
-async function callOllamaVision(
-  base64Data: string,
-  prompt: string,
-  model: string,
-  baseUrl: string
-): Promise<string> {
-  const endpoint = `${baseUrl}/api/chat`;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 240_000);
-
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        stream: false,
-        format: "json",
-        keep_alive: "30m",
-        options: {
-          temperature: 0.1,
-          num_predict: 380,
-          num_ctx: 2048,
-        },
-        messages: [
-          {
-            role: "user",
-            content: prompt,
-            images: [base64Data],
-          },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => "");
-      if (response.status === 404) {
-        throw new Error(
-          `Ollama-Modell "${model}" nicht gefunden. Auf dem Pi installieren mit: ollama pull ${model}`
-        );
-      }
-      throw new Error(`Ollama Fehler (HTTP ${response.status}): ${errBody.slice(0, 200)}`);
-    }
-
-    const data = (await response.json()) as { message?: { content?: unknown } };
-    const content = data?.message?.content;
-    if (typeof content !== "string" || !content.trim()) {
-      throw new Error("Ollama hat keine auswertbare Antwort zurückgegeben.");
-    }
-    return content;
-  } catch (err: unknown) {
-    if (err instanceof Error && err.name === "AbortError") {
-      throw new Error(
-        "Zeitüberschreitung bei lokalem Ollama (240s). Tipp: Ausschnitt noch enger wählen oder im Admin kurz auf Gemini umschalten."
-      );
-    }
-    if (getErrorCauseCode(err) === "ECONNREFUSED" || getErrorMessage(err).includes("fetch failed")) {
-      throw new Error(
-        `Lokales Ollama unter ${baseUrl} nicht erreichbar. Bitte prüfen, ob der Ollama-Dienst auf dem Raspberry Pi läuft.`
-      );
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function parseLocalOcrLines(rawText: string): Array<{ erkanntText: string; menge: number }> {
-  const headerKeywords = [
-    "materialverbrauch",
-    "einzelpreis",
-    "gesamtpreis",
-    "artikelbezeichnung",
-    "summe",
-    "datum",
-    "monteur",
-    "gesamtzeit",
-    "unterschrift",
-  ];
-
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) =>
-      l
-        .replace(/[|[\]{}]+/g, " ")
-        .replace(/\s{2,}/g, " ")
-        .trim()
-    )
-    .filter((l) => l.length >= 2);
-
-  const results: Array<{ erkanntText: string; menge: number }> = [];
-
-  for (const line of lines) {
-    const lower = line.toLowerCase();
-    // Reine Tabellen-Kopfzeilen oder nur "Menge" überspringen
-    if (lower === "menge" || lower === "stk" || lower === "stk." || lower === "anzahl") continue;
-    if (headerKeywords.some((kw) => lower.includes(kw))) continue;
-    // Zeilen ohne mindestens 2 Buchstaben/Ziffern überspringen
-    if ((line.match(/[a-zA-Z0-9äöüÄÖÜß]/g) || []).length < 2) continue;
-
-    let menge = 1;
-    let textPart = line;
-
-    // 1. Menge am Zeilenende erkennen: z.B. "Motor EBHZ 10NM 2x", "Wago 4er 5 Stk.", "Handsender 3"
-    const endQtyMatch = textPart.match(/(?:^|\s)(\d{1,4})\s*(?:x|×|stk\.?|st\.?|stück|pak\.?|pakete?)?$/i);
-    if (endQtyMatch) {
-      const candidate = Number.parseInt(endQtyMatch[1], 10);
-      const before = textPart.slice(0, endQtyMatch.index).trim();
-      if (before.length >= 2 && Number.isFinite(candidate) && candidate > 0 && candidate <= 9999) {
-        menge = candidate;
-        textPart = before;
-      }
-    } else {
-      // 2. Menge am Zeilenanfang erkennen: z.B. "2x Motor EBHZ 10NM", "3 Stk Wandsender"
-      const startQtyMatch = textPart.match(/^(\d{1,4})\s*(?:x|×|stk\.?|st\.?|stück)\s+(.+)$/i);
-      if (startQtyMatch) {
-        const candidate = Number.parseInt(startQtyMatch[1], 10);
-        const after = startQtyMatch[2].trim();
-        if (after.length >= 2 && Number.isFinite(candidate) && candidate > 0 && candidate <= 9999) {
-          menge = candidate;
-          textPart = after;
-        }
-      }
-    }
-
-    const cleanedText = sanitizeRecognizedText(textPart.replace(/^[-–—•*.,:;]+\s*|\s*[-–—•*.,:;]+$/g, ""));
-    if (cleanedText.length >= 2) {
-      results.push({ erkanntText: cleanedText, menge });
-    }
-  }
-
-  return results;
-}
-
-async function runLocalTesseractOcr(
-  base64Data: string,
-  requestedLang: string
-): Promise<{ text: string; langUsed: string }> {
-  const info = await detectTesseract();
-  if (!info.installed) {
-    throw new Error(
-      "Tesseract OCR ist auf dem Raspberry Pi 5 noch nicht installiert. Einmalig ausführen: sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-deu"
-    );
-  }
-
-  const wanted = normalizeOcrLang(requestedLang)
-    .split("+")
-    .filter((l) => info.languages.includes(l));
-  const langUsed =
-    wanted.length > 0
-      ? wanted.join("+")
-      : info.languages.includes("deu")
-      ? "deu"
-      : info.languages.includes("eng")
-      ? "eng"
-      : "";
-
-  if (!langUsed) {
-    throw new Error(
-      "Kein passendes Tesseract-Sprachpaket gefunden. Auf dem Pi installieren mit: sudo apt install -y tesseract-ocr-deu"
-    );
-  }
-
-  const imageBuffer = Buffer.from(base64Data, "base64");
-
-  return new Promise((resolve, reject) => {
-    const child = spawn("tesseract", ["stdin", "stdout", "-l", langUsed, "--psm", "6"], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let settled = false;
-
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        child.kill("SIGKILL");
-        reject(new Error("Zeitüberschreitung bei Lokal-OCR (25s)."));
-      }
-    }, 25_000);
-
-    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
-
-    child.on("error", (err) => {
-      clearTimeout(timer);
-      if (!settled) {
-        settled = true;
-        reject(new Error(`Tesseract konnte nicht gestartet werden: ${err.message}`));
-      }
-    });
-
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (settled) return;
-      settled = true;
-      if (code !== 0) {
-        const stderrText = Buffer.concat(stderrChunks).toString("utf-8").trim();
-        reject(new Error(`Tesseract OCR Fehler (Code ${code}): ${stderrText.slice(0, 180)}`));
-        return;
-      }
-      const text = Buffer.concat(stdoutChunks).toString("utf-8");
-      resolve({ text, langUsed });
-    });
-
-    child.stdin.on("error", () => {});
-    child.stdin.end(imageBuffer);
-  });
-}
-
 /**
- * Analysiert einen bereits im Browser zugeschnittenen Ausschnitt der Materialverbrauch-Tabelle.
+ * Analysiert einen bereits im Browser zugeschnittenen Ausschnitt der Materialverbrauch-Tabelle via Google Gemini Vision.
  * DATENSCHUTZ: Das Bild wird ausschließlich im Arbeitsspeicher verarbeitet und NIEMALS gespeichert oder geloggt.
  */
 export async function analyzeAuftragszettelFoto(
-  croppedImageDataUrl: string,
-  requestedProvider?: FotoScanProviderSetting
+  croppedImageDataUrl: string
 ): Promise<AnalyzeFotoResult> {
   const auth = await requireAuth(["TECHNIKER", "MONTEUR", "OFFICE", "ADMIN"]);
   if (!auth.ok) {
@@ -1104,7 +618,6 @@ export async function analyzeAuftragszettelFoto(
   const mimeType = match[1] === "image/jpg" ? "image/jpeg" : match[1];
   const base64Data = match[2].replace(/\s+/g, "");
 
-  // Maximal ~5 MB Base64-Payload (zugeschnittene Tabelle ist typisch 100–400 KB)
   if (base64Data.length > 6_800_000) {
     return {
       success: false,
@@ -1112,35 +625,15 @@ export async function analyzeAuftragszettelFoto(
     };
   }
 
-  const config = await getResolvedScanConfig();
-  let chosenProvider: FotoScanProvider | null = null;
+  const [config, effectiveKey] = await Promise.all([
+    getResolvedScanConfig(),
+    getEffectiveGeminiApiKey(),
+  ]);
 
-  // Nur Admin darf optional pro Aufruf übersteuern; sonst gilt zentral die Admin-/Env-Vorgabe
-  const effectiveRequest = auth.user.role === "ADMIN" ? requestedProvider : undefined;
-
-  if (effectiveRequest === "gemini") {
-    if (!config.hasGeminiApiKey) {
-      return {
-        success: false,
-        error: "Google Gemini ist nicht konfiguriert (API-Key bitte im Admin unter 'Foto-Scan KI' hinterlegen).",
-      };
-    }
-    chosenProvider = "gemini";
-  } else if (effectiveRequest === "local-ocr") {
-    chosenProvider = "local-ocr";
-  } else if (effectiveRequest === "ollama") {
-    chosenProvider = "ollama";
-  } else {
-    chosenProvider = config.activeProvider;
-  }
-
-  if (!chosenProvider) {
+  if (!effectiveKey.key) {
     return {
       success: false,
-      error:
-        config.providerSetting === "gemini" && !config.hasGeminiApiKey
-          ? "Im Admin-Bereich ist Google Gemini gewählt, aber es wurde noch kein Gemini API-Key eingetragen."
-          : "Keine Foto-Erkennung konfiguriert. Der Admin kann unter 'Foto-Scan KI' Gemini, Lokal-OCR oder Ollama auswählen.",
+      error: "Google Gemini ist noch nicht eingerichtet. Der Admin kann den API-Key unter 'Foto-Scan KI' eintragen.",
     };
   }
 
@@ -1178,64 +671,27 @@ export async function analyzeAuftragszettelFoto(
       }
     }
 
-    let rawResponseText = "";
-    let modelUsed = "";
-    let directOcrEntries: Array<Record<string, unknown>> | null = null;
+    const prompt = buildVisionPrompt(catalog);
+    const rawResponseText = await callGeminiVision(
+      base64Data,
+      mimeType,
+      prompt,
+      config.geminiModel,
+      effectiveKey.key
+    );
 
-    if (chosenProvider === "local-ocr") {
-      const { text, langUsed } = await runLocalTesseractOcr(base64Data, config.localOcrLang);
-      modelUsed = `Tesseract (${langUsed})`;
-      const parsedLines = parseLocalOcrLines(text);
-      directOcrEntries = parsedLines.map((line) => ({
-        erkanntText: line.erkanntText,
-        menge: line.menge,
-        varianteId: null,
-        sicherheit: "mittel",
-        hinweis: "Per Lokal-OCR (Pi 5) gelesen – bitte prüfen",
-      }));
-    } else if (chosenProvider === "gemini") {
-      const effectiveKey = await getEffectiveGeminiApiKey();
-      if (!effectiveKey.key) {
-        return {
-          success: false,
-          error: "Gemini API-Key fehlt. Bitte im Admin unter 'Foto-Scan KI' eintragen.",
-        };
-      }
-      const prompt = buildVisionPrompt(catalog);
-      modelUsed = config.geminiModel;
-      rawResponseText = await callGeminiVision(
-        base64Data,
-        mimeType,
-        prompt,
-        config.geminiModel,
-        effectiveKey.key
-      );
-    } else {
-      // Für lokales Ollama (Pi 5 CPU): schlanker OCR-Prompt (~90% weniger Text-Tokens);
-      // den Lagerkatalog-Abgleich übernimmt direkt danach unser deterministischer Matcher in <1 ms.
-      const ollamaPrompt = buildOllamaCompactPrompt();
-      modelUsed = config.ollamaModel;
-      rawResponseText = await callOllamaVision(
-        base64Data,
-        ollamaPrompt,
-        config.ollamaModel,
-        config.ollamaBaseUrl
-      );
-    }
-
-    const parsed = directOcrEntries ? null : extractJsonObject(rawResponseText);
-    const rawList: Array<Record<string, unknown>> = directOcrEntries
-      ? directOcrEntries
-      : typeof parsed === "object" &&
-        parsed !== null &&
-        "positionen" in parsed &&
-        Array.isArray((parsed as { positionen?: unknown }).positionen)
-      ? (parsed as { positionen: unknown[] }).positionen.filter(
-          (e): e is Record<string, unknown> => typeof e === "object" && e !== null
-        )
-      : Array.isArray(parsed)
-      ? parsed.filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
-      : [];
+    const parsed = extractJsonObject(rawResponseText);
+    const rawList: Array<Record<string, unknown>> =
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "positionen" in parsed &&
+      Array.isArray((parsed as { positionen?: unknown }).positionen)
+        ? (parsed as { positionen: unknown[] }).positionen.filter(
+            (e): e is Record<string, unknown> => typeof e === "object" && e !== null
+          )
+        : Array.isArray(parsed)
+        ? parsed.filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null)
+        : [];
 
     const items: RecognizedMaterialItem[] = [];
 
@@ -1261,7 +717,6 @@ export async function analyzeAuftragszettelFoto(
           ? entry.hinweis.trim().slice(0, 120)
           : null;
 
-      // Deterministischer Fallback-Abgleich falls Modell noch keine gültige ID geliefert hat
       if (varianteId === null) {
         const fallback = matchLineToCatalog(erkanntText, catalog);
         if (fallback) {
@@ -1290,8 +745,7 @@ export async function analyzeAuftragszettelFoto(
 
     return {
       success: true,
-      providerUsed: chosenProvider,
-      modelUsed,
+      modelUsed: config.geminiModel,
       items,
     };
   } catch (error: unknown) {
@@ -1322,7 +776,6 @@ export async function bookFotoAusgabeBatch(
     return { success: false, error: "Keine Positionen zum Abbuchen ausgewählt." };
   }
 
-  // Doppelte Varianten in derselben Buchung sauber zusammenfassen
   const aggregated = new Map<number, number>();
   for (const item of items) {
     const vId = Number(item?.varianteId);
@@ -1350,7 +803,6 @@ export async function bookFotoAusgabeBatch(
 
       const byId = new Map(varianten.map((v) => [v.id, v]));
 
-      // Erst alle Bestände prüfen (atomar: entweder alles oder nichts)
       for (const [vId, menge] of aggregated.entries()) {
         const variante = byId.get(vId);
         if (!variante) {

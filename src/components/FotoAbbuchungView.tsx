@@ -288,99 +288,48 @@ export function FotoAbbuchungView({
   };
 
   // Physischen Zuschnitt + Schwärzungen lokal auf einem frischen Canvas erzeugen
-  const renderCroppedDataUrl = useCallback(
-    (enhanceForOcr = false): string | null => {
-      const img = imgElementRef.current;
-      if (!img || !img.complete || img.naturalWidth === 0) return null;
+  const renderCroppedDataUrl = useCallback((): string | null => {
+    const img = imgElementRef.current;
+    if (!img || !img.complete || img.naturalWidth === 0) return null;
 
-      const srcW = img.naturalWidth;
-      const srcH = img.naturalHeight;
+    const srcW = img.naturalWidth;
+    const srcH = img.naturalHeight;
 
-      const sx = Math.round(crop.x * srcW);
-      const sy = Math.round(crop.y * srcH);
-      const sw = Math.max(20, Math.round(crop.w * srcW));
-      const sh = Math.max(20, Math.round(crop.h * srcH));
+    const sx = Math.round(crop.x * srcW);
+    const sy = Math.round(crop.y * srcH);
+    const sw = Math.max(20, Math.round(crop.w * srcW));
+    const sh = Math.max(20, Math.round(crop.h * srcH));
 
-      const isOllama = configStatus?.activeProvider === "ollama";
-      const isLocalOcr = configStatus?.activeProvider === "local-ocr";
+    // Auf maximal 1400px skalieren für schnelle & scharfe Handschrift-Erkennung
+    const maxOut = 1400;
+    const scale = Math.min(1, maxOut / Math.max(sw, sh));
+    const outW = Math.max(20, Math.round(sw * scale));
+    const outH = Math.max(20, Math.round(sh * scale));
 
-      // Für Ollama kompakt (max 768px), für Lokal-OCR leicht hochskalieren (~1400px) für klare Buchstaben,
-      // für Gemini bis 1400px
-      let outW: number;
-      let outH: number;
-      if (isLocalOcr && enhanceForOcr) {
-        const targetLongSide = Math.min(1600, Math.max(1100, Math.max(sw, sh) * 2));
-        const scale = targetLongSide / Math.max(sw, sh);
-        outW = Math.max(20, Math.round(sw * scale));
-        outH = Math.max(20, Math.round(sh * scale));
-      } else {
-        const maxOut = isOllama ? 768 : 1400;
-        const scale = Math.min(1, maxOut / Math.max(sw, sh));
-        outW = Math.max(20, Math.round(sw * scale));
-        outH = Math.max(20, Math.round(sh * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+    // Eventuelle Datenschutz-Schwärzungen direkt in die Pixel einbrennen
+    if (redactions.length > 0) {
+      ctx.fillStyle = "#09090b";
+      for (const box of redactions) {
+        const rx = ((box.x - crop.x) / crop.w) * outW;
+        const ry = ((box.y - crop.y) / crop.h) * outH;
+        const rw = (box.w / crop.w) * outW;
+        const rh = (box.h / crop.h) * outH;
+        ctx.fillRect(rx, ry, rw, rh);
       }
+    }
 
-      const canvas = document.createElement("canvas");
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return null;
-
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, outW, outH);
-      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
-
-      // Eventuelle Datenschutz-Schwärzungen direkt in die Pixel einbrennen
-      if (redactions.length > 0) {
-        ctx.fillStyle = "#09090b";
-        for (const box of redactions) {
-          const rx = ((box.x - crop.x) / crop.w) * outW;
-          const ry = ((box.y - crop.y) / crop.h) * outH;
-          const rw = (box.w / crop.w) * outW;
-          const rh = (box.h / crop.h) * outH;
-          ctx.fillRect(rx, ry, rw, rh);
-        }
-      }
-
-      // Für Lokal-OCR (Tesseract): Blaustift- & Kontrast-Verstärkung direkt im Browser-Canvas
-      if (isLocalOcr && enhanceForOcr) {
-        try {
-          const imgData = ctx.getImageData(0, 0, outW, outH);
-          const data = imgData.data;
-          let minL = 255;
-          let maxL = 0;
-          const lum = new Uint8Array(outW * outH);
-
-          // Rot-betontes Graustufenbild hebt blauen Kugelschreiber deutlich gegen graue Tabellenlinien ab
-          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-            const v = Math.round(0.72 * data[i] + 0.23 * data[i + 1] + 0.05 * data[i + 2]);
-            lum[p] = v;
-            if (v < minL) minL = v;
-            if (v > maxL) maxL = v;
-          }
-
-          const range = Math.max(1, maxL - minL);
-          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-            const norm = ((lum[p] - minL) / range) * 255;
-            // Sanfte Kontraststreckung für saubere Schriftkanten
-            const contrasted = Math.max(0, Math.min(255, Math.round((norm - 128) * 1.45 + 128)));
-            data[i] = contrasted;
-            data[i + 1] = contrasted;
-            data[i + 2] = contrasted;
-          }
-          ctx.putImageData(imgData, 0, 0);
-        } catch {
-          // Falls Canvas-Readback fehlschlägt, einfach ohne Kontrastpass fortfahren
-        }
-      }
-
-      return canvas.toDataURL(
-        isLocalOcr && enhanceForOcr ? "image/png" : "image/jpeg",
-        isOllama ? 0.82 : 0.86
-      );
-    },
-    [crop, redactions, configStatus?.activeProvider]
-  );
+    return canvas.toDataURL("image/jpeg", 0.86);
+  }, [crop, redactions]);
 
   // Live-Vorschau des exakt zugeschnittenen Datenschutz-Ausschnitts aktualisieren
   useEffect(() => {
@@ -503,7 +452,7 @@ export function FotoAbbuchungView({
       return;
     }
 
-    const finalCropped = renderCroppedDataUrl(true);
+    const finalCropped = renderCroppedDataUrl();
     if (!finalCropped) {
       toast("Ausschnitt konnte nicht erstellt werden.", "error");
       return;
@@ -533,13 +482,7 @@ export function FotoAbbuchungView({
       }));
 
       setReviewRows(rows);
-      setLastProviderInfo(
-        res.providerUsed === "local-ocr"
-          ? `Lokal-OCR auf Pi 5 (${res.modelUsed || "Tesseract"})`
-          : res.providerUsed === "ollama"
-          ? `Lokales Ollama (${res.modelUsed || "Vision"})`
-          : `Google Gemini (${res.modelUsed || "Vision"})`
-      );
+      setLastProviderInfo(`Google Gemini (${res.modelUsed || "Vision"})`);
 
       // Datenschutz: Originalfoto sofort nach der Erkennung aus dem Speicher entfernen
       clearAllImageData();
@@ -694,22 +637,12 @@ export function FotoAbbuchungView({
             </div>
           </div>
 
-          {/* Aktives Erkennungs-Backend (zentral vom Admin gesteuert) */}
+          {/* Aktives Erkennungs-Backend */}
           <div className="flex flex-wrap items-center gap-2">
-            {configStatus?.activeProvider === "local-ocr" ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Lokal-OCR aktiv (Pi 5)
-              </span>
-            ) : configStatus?.activeProvider === "gemini" ? (
+            {configStatus?.configured ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                 <Sparkles className="w-3.5 h-3.5" />
                 Gemini Vision aktiv
-              </span>
-            ) : configStatus?.activeProvider === "ollama" ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Ollama lokal ({configStatus.ollamaModel})
               </span>
             ) : configStatus !== null ? (
               <button
@@ -747,7 +680,7 @@ export function FotoAbbuchungView({
           </div>
         </div>
 
-        {/* Einrichtungs-Hinweis falls noch kein Provider im Admin aktiviert */}
+        {/* Einrichtungs-Hinweis falls noch kein Gemini API-Key im Admin hinterlegt */}
         {configStatus && (!configStatus.configured || showConfigHelp) && (
           <div className="rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 p-3.5 text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -766,9 +699,8 @@ export function FotoAbbuchungView({
               )}
             </div>
             <p>
-              Der Administrator kann unter <strong>Admin → Foto-Scan KI</strong> direkt{" "}
-              <strong>Google Gemini Vision</strong> (inkl. API-Key) oder{" "}
-              <strong>lokales Ollama</strong> auswählen und speichern – ohne Server-Neustart oder{" "}
+              Der Administrator kann unter <strong>Admin → Foto-Scan KI</strong> direkt den{" "}
+              <strong>Google Gemini API-Key</strong> eintragen und speichern – ohne Server-Neustart oder{" "}
               <code className="font-mono">.env</code>-Änderung.
             </p>
           </div>
