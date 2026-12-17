@@ -241,19 +241,6 @@ export function TechnikerFinder({
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-1.5 shadow-xs">
             <button
               type="button"
-              onClick={() => setActiveMobileView("buchen")}
-              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
-                activeMobileView === "buchen"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
-              }`}
-            >
-              <Package className="w-4 h-4 shrink-0" />
-              <span className="truncate">Material</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveMobileView("fotoscan")}
               className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
                 activeMobileView === "fotoscan"
@@ -263,6 +250,19 @@ export function TechnikerFinder({
             >
               <Camera className={`w-4 h-4 shrink-0 ${activeMobileView === "fotoscan" ? "text-white" : "text-rose-500"}`} />
               <span className="truncate">Foto-Scan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveMobileView("buchen")}
+              className={`min-h-[44px] py-2 px-2 rounded-xl font-bold text-xs sm:text-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation ${
+                activeMobileView === "buchen"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 active:bg-zinc-100 dark:active:bg-zinc-800"
+              }`}
+            >
+              <Package className="w-4 h-4 shrink-0" />
+              <span className="truncate">Material</span>
             </button>
 
             <button
