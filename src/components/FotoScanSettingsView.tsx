@@ -41,7 +41,7 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
   const [providerSetting, setProviderSetting] = useState<FotoScanProviderSetting>("auto");
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState("http://127.0.0.1:11434");
   const [ollamaModel, setOllamaModel] = useState("qwen2.5vl:3b");
 
@@ -420,25 +420,47 @@ export function FotoScanSettingsView({ onConfigChanged }: FotoScanSettingsViewPr
               type="text"
               value={geminiModel}
               onChange={(e) => setGeminiModel(e.target.value)}
-              placeholder="gemini-2.5-flash"
+              placeholder="gemini-3.5-flash-lite"
               className="w-full px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-sm font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
           {geminiTest && (
             <div
-              className={`rounded-xl p-2.5 text-xs flex items-start gap-2 border ${
+              className={`rounded-xl p-2.5 text-xs space-y-2 border ${
                 geminiTest.success
                   ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
                   : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200"
               }`}
             >
-              {geminiTest.success ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-              ) : (
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+              <div className="flex items-start gap-2">
+                {geminiTest.success ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                )}
+                <span>{geminiTest.message}</span>
+              </div>
+
+              {geminiTest.installedModels && geminiTest.installedModels.length > 0 && (
+                <div className="pt-1 border-t border-black/10 dark:border-white/10">
+                  <div className="text-[11px] font-semibold mb-1">
+                    Für deinen API-Key verfügbare Gemini-Modelle (zum Übernehmen klicken):
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {geminiTest.installedModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setGeminiModel(m)}
+                        className="px-2 py-0.5 rounded-md bg-white/80 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 font-mono text-[11px] hover:border-indigo-500 cursor-pointer"
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
-              <span>{geminiTest.message}</span>
             </div>
           )}
         </div>

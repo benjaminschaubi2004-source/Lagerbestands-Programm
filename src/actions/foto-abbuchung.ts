@@ -58,6 +58,16 @@ interface PersistedFotoScanConfig {
 }
 
 const CONFIG_FILE_PATH = path.join(process.cwd(), ".foto-scan-config.json");
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const RETIRED_GEMINI_MODELS = new Set(["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]);
+
+function normalizeGeminiModel(model?: string | null): string {
+  const trimmed = (model || "").trim();
+  if (!trimmed || RETIRED_GEMINI_MODELS.has(trimmed)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return trimmed;
+}
 
 function maskApiKey(key: string | null): string | null {
   if (!key) return null;
@@ -80,7 +90,10 @@ async function readPersistedConfig(): Promise<PersistedFotoScanConfig | null> {
         typeof parsed.geminiApiKey === "string" && parsed.geminiApiKey.trim()
           ? parsed.geminiApiKey.trim()
           : undefined,
-      geminiModel: typeof parsed.geminiModel === "string" ? parsed.geminiModel.trim() : undefined,
+      geminiModel:
+        typeof parsed.geminiModel === "string" && parsed.geminiModel.trim()
+          ? normalizeGeminiModel(parsed.geminiModel)
+          : undefined,
       ollamaBaseUrl: typeof parsed.ollamaBaseUrl === "string" ? parsed.ollamaBaseUrl.trim() : undefined,
       ollamaModel: typeof parsed.ollamaModel === "string" ? parsed.ollamaModel.trim() : undefined,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : undefined,
@@ -168,8 +181,7 @@ async function getResolvedScanConfig(): Promise<FotoScanConfigStatus> {
   const hasGeminiApiKey = Boolean(effectiveKey);
   const geminiKeySource: "admin" | "env" | null = adminKey ? "admin" : envKey ? "env" : null;
 
-  const geminiModel =
-    persisted?.geminiModel || process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const geminiModel = normalizeGeminiModel(persisted?.geminiModel || process.env.GEMINI_MODEL);
   const ollamaModel =
     persisted?.ollamaModel || process.env.OLLAMA_MODEL?.trim() || "qwen2.5vl:3b";
   const ollamaBaseUrl = (
@@ -231,7 +243,7 @@ export async function getFotoScanConfigStatus(): Promise<FotoScanConfigStatus> {
       hasGeminiApiKey: false,
       geminiKeyMasked: null,
       geminiKeySource: null,
-      geminiModel: "gemini-2.5-flash",
+      geminiModel: DEFAULT_GEMINI_MODEL,
       ollamaModel: "qwen2.5vl:3b",
       ollamaBaseUrl: "http://127.0.0.1:11434",
       configSource: "env",
@@ -259,7 +271,7 @@ export async function saveFotoScanAdminConfig(
     return { success: false, error: "Ungültiger Provider-Wert. Erlaubt sind Gemini, Ollama oder Automatisch." };
   }
 
-  const geminiModel = (input.geminiModel ?? "").trim() || "gemini-2.5-flash";
+  const geminiModel = normalizeGeminiModel(input.geminiModel);
   const ollamaModel = (input.ollamaModel ?? "").trim() || "qwen2.5vl:3b";
   const ollamaBaseUrlRaw = (input.ollamaBaseUrl ?? "").trim() || "http://127.0.0.1:11434";
 
@@ -344,6 +356,36 @@ export async function saveFotoScanAdminConfig(
   }
 }
 
+async function fetchAvailableGeminiModels(apiKey: string, signal: AbortSignal): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { method: "GET", signal }
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      models?: Array<{ name?: unknown; supportedGenerationMethods?: unknown }>;
+    };
+    if (!Array.isArray(data?.models)) return [];
+    return data.models
+      .filter((m) => {
+        const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+        const name = typeof m?.name === "string" ? m.name : "";
+        return (
+          methods.includes("generateContent") &&
+          name.startsWith("models/gemini-") &&
+          !name.includes("embedding") &&
+          !name.includes("tts") &&
+          !name.includes("image-generation")
+        );
+      })
+      .map((m) => String(m.name).replace(/^models\//, ""))
+      .slice(0, 10);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Prüft im Admin-Bereich live, ob Gemini API oder lokales Ollama erreichbar ist.
  */
@@ -369,30 +411,43 @@ export async function testFotoScanProviderConnection(
       };
     }
 
-    const model = overrides?.geminiModel?.trim() || current.geminiModel;
+    const model = (overrides?.geminiModel?.trim() || current.geminiModel).replace(/^models\//, "");
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
+    const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(apiKey)}`,
-        { method: "GET", signal: controller.signal }
-      );
+      const [res, availableModels] = await Promise.all([
+        fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}?key=${encodeURIComponent(apiKey)}`,
+          { method: "GET", signal: controller.signal }
+        ),
+        fetchAvailableGeminiModels(apiKey, controller.signal),
+      ]);
+
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
           return { success: false, message: "Der Gemini API-Key wurde von Google abgelehnt (401/403)." };
         }
         if (res.status === 404) {
-          return { success: false, message: `Gemini-Modell "${model}" wurde nicht gefunden.` };
+          return {
+            success: false,
+            message: `Gemini-Modell "${model}" ist nicht verfügbar. Wähle unten ein verfügbares Modell (z.B. ${DEFAULT_GEMINI_MODEL}).`,
+            installedModels: availableModels,
+          };
         }
-        return { success: false, message: `Gemini API antwortete mit HTTP ${res.status}.` };
+        return {
+          success: false,
+          message: `Gemini API antwortete mit HTTP ${res.status}.`,
+          installedModels: availableModels,
+        };
       }
       return {
         success: true,
         message: `Google Gemini API erreichbar – Modell "${model}" ist bereit.`,
+        installedModels: availableModels,
       };
     } catch (err: unknown) {
       if (err instanceof Error && err.name === "AbortError") {
-        return { success: false, message: "Zeitüberschreitung bei der Verbindung zu Google Gemini (8s)." };
+        return { success: false, message: "Zeitüberschreitung bei der Verbindung zu Google Gemini (10s)." };
       }
       return { success: false, message: "Keine Verbindung zur Google Gemini API möglich." };
     } finally {
